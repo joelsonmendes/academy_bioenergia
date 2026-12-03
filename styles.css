@@ -240,3 +240,6 @@
     overflow-wrap: anywhere;
   }
 }
+
+.presentation-return{display:flex;margin-bottom:18px}.presentation-return>a{text-decoration:none}
+@media print{.presentation-return{display:none!important}}
