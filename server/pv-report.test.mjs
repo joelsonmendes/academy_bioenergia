@@ -112,3 +112,88 @@ test('NASA climate units are checked and converted, and horizontal transposition
   raw.parameters.ALLSKY_SFC_SW_DWN.units='W/m2';
   assert.throws(() => parsePowerClimate(raw,-9.97,-67.81,climate.url),/SOLAR_UNITS/);
 });
+
+const near = (out, expected) => assert.ok(Math.abs(out - expected) < 1e-8, out + ' vs ' + expected);
+const kind = (r, id) => r.checks.find(c => c.id === id)?.kind;
+
+test('on-grid independently checks the irradiance estimate, array choice, area and protection ratings', () => {
+  const p = newPVProject();
+  Object.assign(p.inputs, {monthlyKwh: 540, inverterDCW: 5500, mpptMin: 180, moduleArea: 2.5});
+  p.engineering = {availableArea: 24, acFaultKA: 5, acBreakingKA: 3, acMaxBreakerA: 20};
+  const r = calculatePV(p);
+  near(r.requiredKWp, 5);
+  assert.equal(r.modules, 10);
+  assert.equal(r.ns, 10);
+  assert.equal(r.strings, 1);
+  near(r.monthlyGeneration, 594);
+  near(r.dcCurrent, 1.5 * 13.99);
+  for (const id of ['roof-area','ac-breaking','ac-manufacturer-limit']) assert.equal(kind(r,id),'error');
+  p.inputs.inverterDCW = 5400;
+  assert.equal(kind(calculatePV(p), 'auto-arrangement'), 'error');
+});
+
+test('automatic strings exclude exact maximum open-circuit voltage and hot MPPT after cable drop', () => {
+  const p = newPVProject();
+  Object.assign(p.inputs, {monthlyKwh: 450, minTemp: 25, inverterMaxV: 399.2, mpptMax: 380});
+  const auto = calculatePV(p);
+  assert.equal(auto.ns, 4);
+  assert.equal(auto.modules, 8);
+  p.stringMode = 'manual';
+  p.inputs.manualNs = 8;
+  p.inputs.manualStrings = 1;
+  assert.equal(kind(calculatePV(p), 'string-voc'), 'error');
+  p.inputs.inverterMaxV = 550;
+  p.inputs.mpptMin = 284;
+  assert.equal(kind(calculatePV(p), 'string-mppt'), 'error');
+});
+
+test('off-grid energy and useful battery capacity retain explicit efficiency and autonomy terms', () => {
+  const p = newPVProject();
+  p.system = 'offgrid';
+  Object.assign(p.inputs, {hsp: 4, pr: 80, inverterEff: 90, batteryDisEff: 96, batteryRoundEff: 90, dod: 80, autonomyDays: 2});
+  p.loads = [{id:'ac',name:'Carga contínua de ensaio',quantity:1,watts:500,hours:12,startFactor:2,critical:false}];
+  p.engineering = {unitMinV:44,unitMaxV:56.8,unitChargeA:50,unitPeakA:150,unitParallelMax:8,
+    backupPF:.8,backupKVA:2,backupSurgeKVA:3};
+  const r = calculatePV(p);
+  near(r.targetDaily, 6);
+  near(r.requiredKWp, 6 / (4 * .8 * .9 * .9));
+  near(r.batteryNeededKwh, 12 / (.8 * .96 * .9));
+  near(r.surgeKW, 1);
+  near(r.recommendedInverterKW, .5);
+  near(r.batteryKwh, 20.48);
+  for (const id of ['battery-operating-voltage','battery-charge-bms','battery-surge','backup-apparent']) assert.equal(kind(r,id),'pass');
+  p.engineering.unitMinV = 38;
+  p.engineering.unitParallelMax = 3;
+  assert.equal(kind(calculatePV(p), 'battery-operating-voltage'), 'error');
+  assert.equal(kind(calculatePV(p), 'battery-parallel'), 'error');
+});
+
+test('hybrid grid energy is separate from EPS loads and protection', () => {
+  const p = newPVProject();
+  p.system = 'hybrid';
+  p.inputs.monthlyKwh = 450;
+  p.loads = [{id:'crit',name:'Essencial',quantity:1,watts:800,hours:4,startFactor:2,critical:true},
+    {id:'noncrit',name:'Sem backup',quantity:1,watts:2000,hours:8,startFactor:1,critical:false}];
+  p.engineering = {backupPF:.8,backupKVA:1.5,backupSurgeKVA:2.5,epsV:127,epsLength:15,epsSection:4,epsIz:24,epsBreakerA:16,epsDrop:2};
+  const r = calculatePV(p);
+  near(r.targetDaily, 15);
+  near(r.criticalDaily, 3.2);
+  near(r.batteryNeededKwh, 3.2 / (.8 * .95 * .94));
+  near(r.epsCurrent, 1500 / 127);
+  near(r.epsDropPercent, 200 * .0175 * (1 + .00393 * 70) * 15 * (1500 / 127) / (4 * 127));
+  assert.equal(kind(r, 'eps-circuit'), 'pass');
+  assert.equal(kind(r, 'backup-apparent'), 'pass');
+  p.engineering.epsBreakerA = 10;
+  p.engineering.backupSurgeKVA = 1.8;
+  assert.equal(kind(calculatePV(p), 'eps-circuit'), 'error');
+  assert.equal(kind(calculatePV(p), 'backup-apparent'), 'error');
+});
+
+test('legacy drafts stay usable, and incorrect engineering values are rejected', () => {
+  const p = newPVProject();
+  assert.equal(kind(calculatePV(p), 'ac-fault-pending'), 'review');
+  p.engineering = {epsV: 0};
+  assert.equal(calculatePV(p), null);
+  p.engineering = {unitParallelMax: 1.5};
+  assert.equal(calculatePV(p), null);
+});

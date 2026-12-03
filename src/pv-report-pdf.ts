@@ -2,8 +2,8 @@ import reportRegular from '../assets/fonts/bioenergia-report-regular.ttf';
 import reportBold from '../assets/fonts/bioenergia-report-bold.ttf';
 import type {Language} from './types';
 import {format, tr, T} from './model';
-import {pvFieldLabels, pvReferences, pvSystems, installationGuidance} from './pv-report-content';
-import type {PVProject, PVCalculation, PVInputKey} from './pv-report-engine';
+import {pvFieldLabels, pvEngineeringFields, pvReferences, pvSystems, installationGuidance} from './pv-report-content';
+import type {PVProject, PVCalculation, PVInputKey, PVEngineeringKey} from './pv-report-engine';
 
 function pdfText(value: string) {
   return value.replace(/Δ/g, 'Delta ').replace(/η/g, 'eta').replace(/ρ/g, 'rho').replace(/Ω/g, 'ohm')
@@ -44,13 +44,13 @@ export async function buildPVReport(project: PVProject, result: PVCalculation, l
 
   function header() {
     const width = doc.internal.pageSize.getWidth();
-    doc.setFillColor(...navy);doc.rect(0, 0, width, 27, 'F');
-    doc.setFillColor(137, 247, 128);
+    // Keep the letterhead on the page background to avoid dark fill tile seams in PDF viewers.
+    doc.setFillColor(...green);
     doc.lines([[5, -7], [-1, 5], [5, 0], [-8, 10], [2, -7], [-5, 0]], 17, 10, [1, 1], 'F', true);
-    doc.setFont('BioEnergiaReport', 'bold');doc.setFontSize(12);doc.setTextColor(255, 255, 255);
+    doc.setFont('BioEnergiaReport', 'bold');doc.setFontSize(12);doc.setTextColor(...navy);
     doc.text('BIOENERGIA ACADEMY', 32, 12);
     doc.setFont('BioEnergiaReport', 'normal');doc.setFontSize(7);
-    doc.text(t('ENGENHARIA FOTOVOLTAICA EDUCACIONAL', 'EDUCATIONAL PHOTOVOLTAIC ENGINEERING', 'INGENIERIA FOTOVOLTAICA EDUCATIVA'), 32, 18);
+    doc.text(t('MEMÓRIA DE CÁLCULO FOTOVOLTAICO', 'PHOTOVOLTAIC CALCULATION RECORD', 'MEMORIA DE CÁLCULO FOTOVOLTAICO'), 32, 18);
     doc.addImage(logo, 'PNG', width - 55, 6, 40, 11.6);
     doc.setDrawColor(...green);doc.setLineWidth(.7);doc.line(15, 31, width - 15, 31);
     doc.setTextColor(...navy);y = 40;
@@ -66,6 +66,7 @@ export async function buildPVReport(project: PVProject, result: PVCalculation, l
     const lines = doc.splitTextToSize(pdfText(text), textWidth()) as string[];
     for (const line of lines) {
       room(size * .48 + 1);
+      doc.setFont('BioEnergiaReport', 'normal');doc.setFontSize(size);doc.setTextColor(...color);
       doc.text(line, 15, y);y += size * .48;
     }
     y += 3;
@@ -86,13 +87,14 @@ export async function buildPVReport(project: PVProject, result: PVCalculation, l
         if (!head) row(headers, true);
       }
       let x = 15;
-      doc.setFillColor(...(head ? navy : [245, 248, 250] as [number, number, number]));
-      doc.rect(15, y - 3.4, cols.reduce((sum, width) => sum + width, 0), height, 'F');
-      doc.setTextColor(...(head ? [255, 255, 255] as [number, number, number] : navy));
+      doc.setFont('BioEnergiaReport', head ? 'bold' : 'normal');doc.setFontSize(8);
+      doc.setTextColor(...(head ? green : navy));
       for (let i = 0; i < cells.length; i++) {
         doc.text(cells[i], x + 2.5, y + .6, {lineHeightFactor: 1.3});x += cols[i];
       }
-      doc.setDrawColor(221, 229, 235);doc.setLineWidth(.15);
+      if (head) doc.setDrawColor(...green);
+      else doc.setDrawColor(221, 229, 235);
+      doc.setLineWidth(head ? .3 : .15);
       doc.line(15, y + height - 3.4, x, y + height - 3.4);y += height;
     }
     row(headers, true);
@@ -102,6 +104,13 @@ export async function buildPVReport(project: PVProject, result: PVCalculation, l
   const fieldTable = (keys: PVInputKey[]) => table(
     [t('Dado de entrada', 'Input parameter', 'Dato de entrada'), t('Valor adotado', 'Selected value', 'Valor adoptado')],
     keys.map(key => [tr(pvFieldLabels[key].label, lang), n(project.inputs[key]) + ' ' + pvFieldLabels[key].unit]), [125, 55]);
+  const engineeringTable = (keys: PVEngineeringKey[]) => table(
+    [t('Dado de engenharia', 'Engineering input', 'Dato de ingeniería'), t('Valor declarado', 'Declared value', 'Valor declarado')],
+    keys.map(key => {
+      const field = pvEngineeringFields[key];
+      const reading = project.engineering?.[key];
+      return [tr(field.label, lang), reading === undefined ? t('A confirmar', 'To verify', 'Por confirmar') : n(reading) + ' ' + field.unit];
+    }), [128, 52]);
   const resultTable = (rows: string[][]) => table(
     [t('Grandeza calculada', 'Calculated quantity', 'Magnitud calculada'), t('Resultado', 'Result', 'Resultado')], rows, [125, 55]);
   const errors = result.checks.filter(check => check.kind === 'error');
@@ -128,16 +137,19 @@ export async function buildPVReport(project: PVProject, result: PVCalculation, l
     [t('Geração diária / período', 'Generation per day / period', 'Generación diaria / período'), n(result.dailyGeneration) + ' / ' + n(result.monthlyGeneration) + ' kWh'],
     [t('Seção do cabo da string / queda', 'String cable size / voltage drop', 'Sección del cable de cadena / caída'), n(project.inputs.dcSection, 1) + ' mm² / ' + n(result.dcDropPercent) + '%']
   ]);
-  paragraph(t('Estudo preliminar educacional com premissas declaradas. A emissão deste PDF requer revisão técnica do local, dos fabricantes, das proteções e das normas aplicáveis antes da execução.',
-    'Preliminary educational study with declared assumptions. This PDF requires technical review of the site, equipment, protection and applicable standards before installation.',
-    'Estudio educativo preliminar con supuestos declarados. Este PDF requiere revisión técnica del lugar, fabricantes, protecciones y normas aplicables antes de la ejecución.'));
+  paragraph(t('Memória preliminar com premissas declaradas. Para execução, validar os dados de campo, as especificações dos fabricantes, as proteções e os requisitos aplicáveis.',
+    'Preliminary calculation record with declared assumptions. Before installation, verify site data, equipment specifications, protection and applicable requirements.',
+    'Memoria preliminar con supuestos declarados. Antes de la ejecución, validar datos del lugar, fichas técnicas, protecciones y requisitos aplicables.'));
+  paragraph(errors.length ? t('INCONSISTÊNCIAS DE CÁLCULO — corrigir antes de selecionar componentes.', 'CALCULATION FAILURES — resolve before selecting equipment.', 'INCONSISTENCIAS DE CÁLCULO — corregir antes de seleccionar equipos.')
+    : t('AGUARDA REVISÃO TÉCNICA — validar as pendências para o projeto executivo.', 'TECHNICAL REVIEW PENDING — resolve items for the installation design.', 'REVISIÓN TÉCNICA PENDIENTE — validar pendientes para el proyecto ejecutivo.'), 9, errors.length ? [169, 49, 45] : navy);
   paragraph(t('Verificações com erro', 'Failed checks', 'Verificaciones con error') + ' ' + errors.length + ' · ' +
     t('Itens para revisão', 'Review items', 'Elementos a revisar') + ' ' + reviews.length, 9, errors.length ? [169, 49, 45] : green);
 
   newPage();
   heading(t('1. Recurso solar e consumo', '1. Solar resource and demand', '1. Recurso solar y consumo'));
   paragraph(project.site.locationNote);
-  fieldTable(['monthlyKwh', 'days', 'coverage', 'pr', 'dcAc', 'tilt', 'azimuth', 'minTemp', 'maxCellTemp']);
+  fieldTable([...(project.system === 'offgrid' ? [] : ['monthlyKwh', 'days', 'coverage', 'dcAc'] as const), 'pr', 'tilt', 'azimuth', 'minTemp', 'maxCellTemp']);
+  engineeringTable(['availableArea']);
   if (project.solar && result.monthlyPOA && project.solarMode !== 'manual') {
     paragraph('NASA POWER · ' + project.solar.period + ' · ' + t('Consulta', 'Retrieved', 'Consulta') + ' ' + project.solar.retrievedAt.slice(0, 10));
     paragraph(t('Irradiação mensal média diária. A transposição usa dia representativo mensal, céu isotrópico e albedo 0,20. A inclinação sugerida maximiza a média anual do modelo entre 0° e 60°. Sombreamento e horizonte devem ser avaliados no local.',
@@ -167,14 +179,20 @@ export async function buildPVReport(project: PVProject, result: PVCalculation, l
   fieldTable(['moduleW', 'voc', 'vmp', 'isc', 'imp', 'betaVoc', 'betaVmp', 'alphaIsc', 'moduleFuse', 'moduleReverse',
     'moduleMaxV', 'inverterKW', 'inverterDCW', 'inverterMaxV', 'mpptMin', 'mpptMax', 'mppts', 'stringsPerMppt', 'mpptA', 'mpptIsc', 'startV']);
   heading(t('4. Memória de cálculo', '4. Calculation record', '4. Memoria de cálculo'));
-  paragraph('E_d = E_mensal × (cobertura/100) / dias. P_FV = E_d / (HSP × PR/100).');
+  paragraph(project.system === 'offgrid'
+    ? 'E_d = soma(qtd × W × h/dia) / 1000. P_FV = E_d / (HSP × PR/100 × eta_inv × eta_bat,ciclo).'
+    : 'E_d = E_periodo × (cobertura/100) / dias. P_FV = E_d / (HSP × PR/100).');
+  paragraph(t('Demanda diária de projeto / potência FV mínima por energia', 'Daily design energy / minimum energy-based PV size', 'Demanda diaria de diseño / potencia FV mínima por energía')
+    + ' · ' + n(result.targetDaily) + ' kWh/dia / ' + n(result.requiredKWp) + ' kWp');
   if (project.system === 'offgrid') paragraph(t('No off-grid, P_FV também inclui as eficiências do inversor e do ciclo de bateria no denominador, assumindo conservadoramente toda a energia através do banco. PR representa as perdas do arranjo e cabeamento.',
     'Off-grid PV sizing additionally divides by inverter and battery round-trip efficiencies, conservatively routing all energy through storage. PR represents array and wiring losses.',
     'En off-grid, el cálculo FV divide además por las eficiencias del inversor y del ciclo de batería, suponiendo toda la energía a través del banco. PR representa pérdidas del generador y cableado.'));
   paragraph('Voc_frio = Voc_STC × [1 + beta_Voc/100 × (T_min - 25)]. Vmp_quente = Vmp_STC × [1 + beta_Vmp/100 × (T_cel,max - 25)].');
-  paragraph('I_string,proj = Isc × fator_irradiancia × [1 + alpha_Isc/100 × (T_cel,max - 25)].');
+  paragraph('Isc_corr = Isc × fator_irradiancia × [1 + alpha_Isc/100 × (T_cel,max - 25)]. Para o cabo da string, a referência adota o maior entre Isc_corr, 1,5 × Isc e o critério de proteção ou retorno aplicável.');
   paragraph('R(T) = R20 × [1 + 0,00393 × (T_cond - 20)]. Delta V_CC = 2 × R(T) × L_ida × I_mp,proj / 1000. R em ohm/km e L em m.');
-  paragraph('Iz_corrigida = Iz_base × fator_termico × fator_agrupamento. Circuito CA: Ib <= In <= Iz. O limite de queda e premissa do estudo.');
+  paragraph(t('Iz_corrigida = Iz_base × fator térmico × fator de agrupamento. Circuito CA: Ib ≤ In ≤ Iz. O limite de queda é uma premissa do estudo.',
+    'Corrected ampacity = base rating × temperature factor × grouping factor. AC circuit: Ib ≤ In ≤ Iz. The drop limit is a design assumption.',
+    'Iz corregida = Iz base × factor térmico × factor de agrupamiento. Circuito CA: Ib ≤ In ≤ Iz. El límite de caída es un supuesto.'));
   resultTable([
     [t('Potência FV requerida / inversor de referência', 'Required PV / reference inverter power', 'Potencia FV requerida / inversor de referencia'), n(result.requiredKWp) + ' kWp / ' + n(result.recommendedInverterKW) + ' kW'],
     [t('Voc do módulo no frio / Vmp no calor', 'Cold module Voc / hot Vmp', 'Voc del módulo en frío / Vmp en caliente'), n(result.vocCold) + ' / ' + n(result.vmpHot) + ' V'],
@@ -189,11 +207,12 @@ export async function buildPVReport(project: PVProject, result: PVCalculation, l
     ? t('Base CC de referência Prysmian Prysun, coluna (2). Dois cabos encostados ao ar livre e expostos ao sol, ambiente de 40°C, condutor de 90°C. Os fatores adicionais informados devem representar as condições reais. O modo manual usa R20 e Iz declarados.',
       'DC reference base is Prysmian Prysun column (2). Two touching cables in free air, exposed to sun, ambient 40°C, conductor 90°C. User correction factors must represent actual conditions. Manual mode uses declared R20 and ampacity.',
       'Base CC Prysmian Prysun, columna (2). Dos cables en contacto al aire libre, expuestos al sol, ambiente de 40°C y conductor de 90°C. Los factores declarados deben representar condiciones reales. Modo manual usa R20 e Iz declarados.')
-    : t('R20 e capacidade base CC informados pelo aluno a partir do datasheet e método de instalação. A sugestão de seção manual é uma aproximação por proporcionalidade de resistência e área.',
-      'DC R20 and base ampacity entered from the datasheet and installation method. Manual section suggestion uses an approximate inverse resistance/area scaling.',
-      'R20 y capacidad base CC introducidos según ficha y método de instalación. La sugerencia de sección manual aproxima proporcionalidad inversa entre resistencia y área.'));
+    : t('R20 e capacidade base CC informados pelo autor a partir do datasheet e método de instalação. A seção manual deve ser verificada com o R20, a capacidade corrigida e as condições reais indicadas para o cabo.',
+      'DC R20 and base ampacity entered from the datasheet and installation method. Verify the manual size with the cable resistance and corrected ampacity under actual conditions.',
+      'R20 y capacidad base CC introducidos según ficha y método de instalación. Verifique la sección manual con su resistencia, capacidad corregida y condiciones reales.'));
   fieldTable(['dcLength', 'dcSection', 'cableTemp', 'dcCorrection', 'dcGroup', 'dcDrop', 'acV', 'phases', 'pf', 'inverterAcA', 'acLength', 'acSection', 'acIz', 'acCorrection', 'acDrop']);
   heading(t('5. Pré-seleção das proteções', '5. Protection preselection', '5. Preselección de protecciones'));
+  engineeringTable(['acFaultKA', 'acBreakingKA', 'acMaxBreakerA']);
   resultTable([
     [t('Fusível de string gPV', 'gPV string fuse', 'Fusible de cadena gPV'), (result.fuseA ?? '—') + ' A · ' + (result.fuseNeeded ? t('requerido pelo critério declarado', 'required by declared criterion', 'requerido por criterio declarado') : t('avaliar necessidade', 'verify requirement', 'evaluar necesidad'))],
     [t('Corrente reversa calculada', 'Calculated reverse current', 'Corriente inversa calculada'), n(result.reverseA) + ' A'],
@@ -211,6 +230,14 @@ export async function buildPVReport(project: PVProject, result: PVCalculation, l
     paragraph(project.batteryName);
     fieldTable(['batteryV', 'unitV', 'batteryAh', 'dod', 'batteryDisEff', 'batteryRoundEff', 'batteryMaxA', 'batterySeriesMax',
       'autonomyDays', 'inverterEff', 'inverterSurgeKW', 'epsKW', 'batteryMinV', 'batteryMaxV', 'chargeA', 'batteryIz']);
+    engineeringTable(['unitMinV','unitMaxV','unitChargeA','unitPeakA','unitParallelMax','backupPF','backupKVA','backupSurgeKVA']);
+    if (project.system === 'hybrid') {
+      engineeringTable(['epsV','epsLength','epsSection','epsIz','epsBreakerA','epsDrop']);
+      if (result.epsCurrent !== null && result.epsDropPercent !== null) {
+        paragraph(t('EPS de dois fios: corrente de projeto e queda de tensão', 'Two-wire EPS: design current and voltage drop', 'EPS de dos hilos: corriente de diseño y caída de tensión') +
+          ' · ' + n(result.epsCurrent) + ' A / ' + n(result.epsDropPercent) + '%');
+      }
+    }
     paragraph('C_banco,kWh = E_cargas,dia × autonomia / (DoD × eta_descarga × eta_inversor). Np = teto(C_banco / (Ns × V_unidade × Ah_unidade / 1000)).');
     resultTable([
       [t('Energia diária atendida em modo autônomo', 'Daily energy served in stand-alone mode', 'Energía diaria atendida en modo autónomo'), n(result.criticalDaily) + ' kWh'],
@@ -265,7 +292,7 @@ export async function buildPVReport(project: PVProject, result: PVCalculation, l
     const height = doc.internal.pageSize.getHeight();
     doc.setDrawColor(215, 226, 231);doc.line(15, height - 15, width - 15, height - 15);
     doc.setTextColor(...muted);doc.setFont('BioEnergiaReport', 'normal');doc.setFontSize(7);
-    doc.text(pdfText(t('BioEnergia Academy · Estudo preliminar educacional', 'BioEnergia Academy · Preliminary educational study', 'BioEnergia Academy · Estudio educativo preliminar')), 15, height - 10);
+    doc.text(pdfText(t('BioEnergia Academy · Memória preliminar de projeto', 'BioEnergia Academy · Preliminary design record', 'BioEnergia Academy · Memoria preliminar de proyecto')), 15, height - 10);
     doc.text(String(page) + ' / ' + pages, width - 15, height - 10, {align: 'right'});
   }
   doc.setProperties({title: project.title + ' · BioEnergia Academy', author: project.designer || 'BioEnergia Academy',

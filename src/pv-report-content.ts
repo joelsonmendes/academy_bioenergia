@@ -1,6 +1,6 @@
 import {T} from './model';
 import type {Localized} from './types';
-import type {PVInputKey, PVSystem} from './pv-report-engine';
+import type {PVInputKey, PVSystem, PVEngineeringKey} from './pv-report-engine';
 
 export const pvSystems: Record<PVSystem, Localized> = {
   ongrid: T('On-grid · conectado à rede', 'On-grid · grid connected', 'On-grid · conectado a la red'),
@@ -57,7 +57,7 @@ export const pvFieldLabels: Record<PVInputKey, {label: Localized;unit: string}> 
   epsKW: {label:T('Potência contínua da saída EPS','Continuous EPS output power','Potencia continua de salida EPS'),unit:'kW'},
   batteryMinV: {label:T('Tensão mínima da porta de bateria','Battery-port minimum voltage','Tensión mínima del puerto de batería'),unit:'V'},
   batteryMaxV: {label:T('Tensão máxima da porta de bateria','Battery-port maximum voltage','Tensión máxima del puerto de batería'),unit:'V'},
-  chargeA: {label:T('Corrente máxima de carga solar da bateria','Maximum solar battery charge current','Corriente máxima de carga solar de batería'),unit:'A'},
+  chargeA: {label:T('Limite de corrente de carga FV configurado','Configured PV charge current limit','Límite configurado de corriente de carga FV'),unit:'A'},
   acV: {label:T('Tensão CA entre condutores ativos','AC voltage across active conductors','Tensión CA entre conductores activos'),unit:'V'},
   phases: {label:T('Circuito CA · 1 ou 3 fases','AC circuit · 1 or 3 phases','Circuito CA · 1 o 3 fases'),unit:''},
   pf: {label:T('Fator de potência de cálculo','Calculation power factor','Factor de potencia de cálculo'),unit:''},
@@ -92,14 +92,38 @@ export const pvFieldLabels: Record<PVInputKey, {label: Localized;unit: string}> 
   manualStrings: {label:T('Quantidade total de strings iguais','Total identical string count','Cantidad total de cadenas iguales'),unit:''}
 };
 
+export const pvEngineeringFields: Record<PVEngineeringKey, {label: Localized;unit: string}> = {
+  availableArea:{label:T('Área líquida disponível para módulos','Net area available for modules','Superficie neta disponible para módulos'),unit:'m²'},
+  acFaultKA:{label:T('Icc presumida no ponto do disjuntor CA','Prospective fault current at AC breaker','Corriente de falla prevista en el interruptor CA'),unit:'kA'},
+  acBreakingKA:{label:T('Poder de corte do disjuntor CA na tensão adotada','AC breaker breaking capacity at use voltage','Poder de corte del interruptor CA a la tensión adoptada'),unit:'kA'},
+  acMaxBreakerA:{label:T('Disjuntor CA máximo admitido pelo fabricante','Maximum AC breaker permitted by manufacturer','Interruptor CA máximo permitido por el fabricante'),unit:'A'},
+  unitMinV:{label:T('Tensão mínima de operação adotada por bateria','Selected minimum operating voltage per battery','Tensión mínima de operación adoptada por batería'),unit:'V'},
+  unitMaxV:{label:T('Tensão máxima de operação adotada por bateria','Selected maximum operating voltage per battery','Tensión máxima de operación adoptada por batería'),unit:'V'},
+  unitChargeA:{label:T('Corrente admissível de carga por bateria','Allowable charging current per battery','Corriente admisible de carga por batería'),unit:'A'},
+  unitPeakA:{label:T('Corrente admissível de pico por bateria','Allowable peak current per battery','Corriente admisible de pico por batería'),unit:'A'},
+  unitParallelMax:{label:T('Máximo de ramais em paralelo autorizado','Maximum permitted parallel branches','Máximo de ramas en paralelo autorizado'),unit:''},
+  backupPF:{label:T('FP conservador das cargas em regime e na partida','Conservative load PF for steady state and start','FP conservador de cargas en régimen y arranque'),unit:''},
+  backupKVA:{label:T('Potência aparente contínua da saída autônoma','Continuous apparent power of autonomous output','Potencia aparente continua de salida autónoma'),unit:'kVA'},
+  backupSurgeKVA:{label:T('Potência aparente de surto da saída autônoma','Surge apparent power of autonomous output','Potencia aparente de pico de salida autónoma'),unit:'kVA'},
+  epsV:{label:T('Tensão nominal do circuito EPS de dois fios','Nominal voltage of two-wire EPS circuit','Tensión nominal del circuito EPS de dos hilos'),unit:'V'},
+  epsIz:{label:T('Iz corrigida dos condutores EPS','Corrected ampacity of EPS conductors','Iz corregida de conductores EPS'),unit:'A'},
+  epsBreakerA:{label:T('Corrente nominal do disjuntor EPS','EPS breaker current rating','Corriente nominal del interruptor EPS'),unit:'A'},
+  epsLength:{label:T('Comprimento de ida do circuito EPS','One-way length of EPS circuit','Longitud de ida del circuito EPS'),unit:'m'},
+  epsSection:{label:T('Seção em cobre dos condutores EPS','Copper cross-section of EPS conductors','Sección en cobre de conductores EPS'),unit:'mm²'},
+  epsDrop:{label:T('Limite de queda adotado para o EPS','Selected EPS voltage-drop limit','Límite de caída adoptado para EPS'),unit:'%'},
+};
+
 export const pvReferences = [
   {name:'CRESESB/CEPEL · SunData e recurso solar',url:'https://www.cresesb.cepel.br/?section=sundata'},
   {name:'INPE/LABREN · Atlas Brasileiro de Energia Solar',url:'https://labren.ccst.inpe.br/atlas_2017.html'},
   {name:'NASA POWER · Climatology API',url:'https://power.larc.nasa.gov/docs/services/api/temporal/climatology/'},
   {name:'Sandia PVPMC · Modelo isotrópico',url:'https://pvpmc.sandia.gov/modeling-guide/1-weather-design-inputs/plane-of-array-poa-irradiance/calculating-poa-irradiance/poa-sky-diffuse/isotropic-sky-diffuse-model/'},
   {name:'COBEI/ABNT · Escopo da NBR 16690',url:'https://cobei.org.br/noticias/abnt-nbr-166902019-instalacoes-eletricas-de-arranjos-fotovoltaicos-requisitos-de-projeto'},
+  {name:'Revista Potência · Critérios de corrente para séries FV',url:'https://revistapotencia.com.br/wp-content/uploads/2020/07/Revista-Pot%C3%AAncia-Ed174-Web.pdf#page=48'},
   {name:'Prysmian · Cabo Prysun e condições da tabela',url:'https://br.prysmian.com/sites/br.prysmian.com/files/media/documents/SO_002_02_PT_Prysun.pdf'},
   {name:'Legrand · Photovoltaic Solutions Technical Guide',url:'https://www.legrand.ci/sites/g/files/ocwmcr1656/files/2026-02/Photovoltaic%20Solutions%20-%20Technical%20Guide.pdf'},
+  {name:'ANEEL · PRODIST, Módulo 3 e versões vigentes',url:'https://www.gov.br/aneel/pt-br/centrais-de-conteudos/procedimentos-regulatorios/prodist'},
+  {name:'SEIAPI/PPA · Diretrizes de dimensionamento off-grid e híbrido',url:'https://www.seiapi.com/wp-content/uploads/2025/11/SEIAPI-PPA-Off-Grid-PV-Power-Systems-Design-Guidelines-V3-ASNZS-Version-September-2025-1911.pdf'},
   {name:'Energisa · Normas técnicas e NDU 013',url:'https://www.energisa.com.br/normas-tecnicas'}
 ];
 export const installationGuidance = [

@@ -261,7 +261,7 @@ export default function PVCalculator() {
                 'Revisa los campos marcados. Usa valores dentro de los límites y enteros para cantidades de cargas y días.')}
           </p>}
         </div>
-        <p className="pv-note">{q('A estimativa usa as premissas informadas. No relatório, o arranjo final depende do datasheet, da janela MPPT e dos limites elétricos.',
+        <p className="pv-note">{q('Use Detalhar projeto para verificar strings, cabos e proteções. Nos sistemas com baterias, confira também BMS, potência de partida, perfil horário e recarga. As verificações locais e da distribuidora entram antes da execução.',
           'The estimate uses the entered assumptions. In the report, final array sizing depends on datasheets, the MPPT window and electrical limits.',
           'La estimación utiliza los supuestos indicados. En el informe, el generador final depende de las fichas técnicas, la ventana MPPT y los límites eléctricos.')}</p>
         {existing && <p className="pv-note">{q('Detalhar projeto atualiza os dados desta calculadora no estudo salvo.',

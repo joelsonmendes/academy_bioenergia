@@ -27,9 +27,16 @@ type EfficiencyInputs = Pick<PVInputs, 'inverterEff' | 'batteryRoundEff' | 'batt
 
 export function calculatePVPreview(system: PVSystem, values: PVCalculatorValues, loads: readonly PVLoad[], efficiencies: EfficiencyInputs = pvDefaults) {
   const inputs = {...pvDefaults};
-  inputs.inverterEff = efficiencies.inverterEff;
-  inputs.batteryRoundEff = efficiencies.batteryRoundEff;
-  inputs.batteryDisEff = efficiencies.batteryDisEff;
+  if (system !== 'ongrid') {
+    const efficiencyKeys = ['inverterEff', 'batteryRoundEff', 'batteryDisEff'] as const;
+    for (const key of efficiencyKeys) {
+      const [min, max] = pvLimits[key];
+      const value = efficiencies[key];
+      if (!Number.isFinite(value) || value < min || value > max) return {error: 'inputs'} as const;
+      inputs[key] = value;
+    }
+    if (inputs.batteryRoundEff > inputs.batteryDisEff) return {error: 'inputs'} as const;
+  }
   for (const field of inputFields(system)) {
     const [min, max] = pvLimits[field];
     const value = values[field];

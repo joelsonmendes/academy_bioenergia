@@ -86,3 +86,12 @@ test('applying a new estimate keeps detailed project metadata and rechecks chang
   assert.equal(original.inputs.moduleW, 550);
   assert.equal(calculatePV(study).batteryNeededKwh, preview.batteryNeededKwh);
 });
+
+
+test('corrupt or physically inconsistent efficiencies are rejected for battery modes', () => {
+  const base = newPVProject().inputs;
+  for (const system of ['offgrid', 'hybrid']) {
+    assert.equal(calculatePVPreview(system, defaults, loads, {...base, inverterEff: 0}).error, 'inputs');
+    assert.equal(calculatePVPreview(system, defaults, loads, {...base, batteryRoundEff: 97, batteryDisEff: 95}).error, 'inputs');
+  }
+});

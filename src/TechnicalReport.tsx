@@ -2,8 +2,8 @@ import React, {useEffect, useRef, useState} from 'react';
 import {Button, Download, Heading, Icon} from './components';
 import {useApp} from './store';
 import {format, T} from './model';
-import {calculatePV, pvId, cableSections, pvLimits, validPVProject, type PVProject, type PVInputKey, type PVLoad, type DatasheetRef} from './pv-report-engine';
-import {pvFieldLabels, pvSystems, brazilStates, pvReferences, installationGuidance} from './pv-report-content';
+import {calculatePV, pvId, cableSections, pvLimits, engineeringLimits, validPVProject, type PVEngineeringKey, type PVProject, type PVInputKey, type PVLoad, type DatasheetRef} from './pv-report-engine';
+import {pvFieldLabels, pvEngineeringFields, pvSystems, brazilStates, pvReferences, installationGuidance} from './pv-report-content';
 import {annualMean, bestAnnualTilt, fetchSolarClimate, lookupCEP, lookupCity, type GeoPlace} from './pv-solar';
 import {readPVProject, savePVProject, parsePVBackup, storeDatasheet, getDatasheet, removeDatasheet} from './pv-report-storage';
 import type {PVReportDraft} from './pv-report-storage';
@@ -187,6 +187,28 @@ export default function TechnicalReport({draft = 'main'}: {draft?: PVReportDraft
   function fields(ids: PVInputKey[]) {
     return <div className="pv-fields">{ids.map(id => <NumberField key={id} id={id} value={v[id]} onValue={value => setValue(id, value)}/>)}</div>;
   }
+  function engineeringFields(ids: PVEngineeringKey[]) {
+    return <div className="pv-fields">{ids.map(id => {
+      const field = pvEngineeringFields[id];
+      const [min, max] = engineeringLimits[id];
+      return <label className="pv-field" key={id}><span>{t(field.label)}</span>
+        <div className="pv-number">
+          <input type="number" min={min} max={max} step={id === 'unitParallelMax' ? 1 : 'any'}
+            placeholder={q('A confirmar', 'To verify', 'Por confirmar')} value={project.engineering?.[id] ?? ''}
+            onChange={event => {
+              const value = event.target.valueAsNumber;
+              setProject(previous => {
+                const engineering = {...previous.engineering};
+                if (Number.isFinite(value)) engineering[id] = value;
+                else delete engineering[id];
+                return {...previous, engineering};
+              });
+            }}/>
+          {field.unit && <small>{field.unit}</small>}
+        </div>
+      </label>;
+    })}</div>;
+  }
   function sectionTitle(eyebrow: string, title: string, description?: string) {
     return <div className="pv-card-heading"><span>{eyebrow}</span><h2>{title}</h2>{description && <p>{description}</p>}</div>;
   }
@@ -288,6 +310,10 @@ export default function TechnicalReport({draft = 'main'}: {draft?: PVReportDraft
         </div>
       </div>
 
+      {result?.checks.some(check => check.id === 'auto-arrangement') && <p className="pv-notice pv-error" role="alert">{q(
+        'Nenhuma configuração automática atendeu à meta e aos limites do inversor. Os números abaixo mostram uma tentativa incompatível. Revise o equipamento e a configuração, ou teste strings manualmente.',
+        'No automatic configuration met the energy target and inverter limits. Values below show an incompatible attempt. Review equipment and configuration or test strings manually.',
+        'Ninguna configuración automática cumplió la meta y los límites del inversor. Los valores siguientes muestran un intento incompatible. Revise equipos y configuración o pruebe cadenas manualmente.')}</p>}
       {result && <div className="pv-summary">
         {[
           [q('Arranjo dimensionado', 'Sized array', 'Generador dimensionado'), n(result.installedKWp) + ' kWp', result.modules + ' ' + q('módulos', 'modules', 'módulos')],
@@ -358,7 +384,8 @@ export default function TechnicalReport({draft = 'main'}: {draft?: PVReportDraft
         <section className="pv-card">
           {sectionTitle(q('RECURSO SOLAR', 'SOLAR RESOURCE', 'RECURSO SOLAR'), q('Coordenadas, inclinação e HSP', 'Coordinates, tilt and peak sun hours', 'Coordenadas, inclinación y HSP'))}
           {fields(['latitude', 'longitude'])}
-          <p className="pv-note">{project.site.locationNote}</p>
+          {textField(q('Fonte da HSP manual e observações do local', 'Manual solar resource source and site notes', 'Fuente de HSP manual y observaciones'), project.site.locationNote, locationNote => setProject(p => ({...p, site: {...p.site, locationNote}})), 400)}
+          {engineeringFields(['availableArea'])}
           <label className="pv-check"><input type="checkbox" checked={project.locationConfirmed} onChange={event => setProject(p => ({...p, locationConfirmed: event.target.checked}))}/>
             {q('Conferi o ponto da instalação ou adotei estas coordenadas para o estudo.', 'I verified the site location or adopted these coordinates for the study.', 'Verifiqué el lugar o adopté estas coordenadas para el estudio.')}</label>
           <div className="pv-actions">
@@ -475,6 +502,10 @@ export default function TechnicalReport({draft = 'main'}: {draft?: PVReportDraft
           {sectionTitle(q('ARMAZENAMENTO', 'STORAGE', 'ALMACENAMIENTO'), q('Banco de baterias', 'Battery bank', 'Banco de baterías'))}
           {textField(q('Fabricante e modelo da bateria', 'Battery manufacturer and model', 'Fabricante y modelo de batería'), project.batteryName, batteryName => setProject(p => ({...p, batteryName, batteryConfirmed: false})))}
           {fields(['batteryV', 'unitV', 'batteryAh', 'dod', 'batteryDisEff', 'batteryRoundEff', 'batteryMaxA', 'batterySeriesMax', 'autonomyDays', 'batteryIz'])}
+          {engineeringFields(['unitMinV', 'unitMaxV', 'unitChargeA', 'unitPeakA', 'unitParallelMax', 'backupPF', 'backupKVA', 'backupSurgeKVA'])}
+          <p className="pv-note">{q('Compare a duração da partida com as curvas de sobrecarga do inversor e do BMS. Confirme os limites de carga da bateria e do inversor e use o menor limite aplicável. A autonomia em dias equivalentes deve ser complementada pelo perfil horário de consumo e recarga.',
+            'Compare starting duration with inverter and BMS overload curves. Verify battery and inverter charge current limits and use the lower applicable limit. Check equivalent-day autonomy against hourly demand and recharge.',
+            'Compare la duración del arranque con las curvas de sobrecarga. Verifique límites de carga de batería e inversor y use el menor aplicable. Valide autonomía con consumo y recarga horarios.')}</p>
           {result && resultRows([
             [q('Banco requerido / arranjo arredondado', 'Required / rounded bank capacity', 'Banco requerido / redondeado'), n(result.batteryNeededKwh) + ' / ' + n(result.batteryKwh) + ' kWh'],
             [q('Associação proposta', 'Proposed configuration', 'Asociación propuesta'), result.batterySeries + 'S × ' + result.batteryParallel + 'P'],
@@ -538,6 +569,12 @@ export default function TechnicalReport({draft = 'main'}: {draft?: PVReportDraft
             <option value="3">{q('Trifásico · tensão entre fases', 'Three-phase · line-to-line voltage', 'Trifásico · tensión entre fases')}</option>
           </select></label>
           {fields(['acV', 'pf', 'inverterAcA', 'acLength', 'acSection', 'acIz', 'acCorrection', 'acDrop'])}
+          {engineeringFields(['acFaultKA', 'acBreakingKA', 'acMaxBreakerA'])}
+          {project.system === 'hybrid' && <>
+            {sectionTitle('EPS', q('Circuito dedicado de backup · dois fios', 'Dedicated backup circuit · two wires', 'Circuito dedicado de respaldo · dos hilos'))}
+            {engineeringFields(['epsV', 'epsLength', 'epsSection', 'epsIz', 'epsBreakerA', 'epsDrop'])}
+            <p className="pv-note">{q('EPS usa os kVA contínuos informados em Equipamentos. A queda é resistiva em cobre. Se a saída for trifásica, dimensione o circuito fora deste modelo.', 'EPS uses the continuous kVA rating from Equipment. Drop is resistive for copper. Size three-phase EPS outside this model.', 'EPS usa los kVA continuos de Equipos. La caída es resistiva en cobre. Dimensione la salida trifásica fuera de este modelo.')}</p>
+          </>}
           {result && resultRows([
             [q('Corrente CA de cálculo', 'Design AC current', 'Corriente CA de cálculo'), n(result.acCurrent) + ' A'],
             [q('Disjuntor CA preliminar', 'Preliminary AC circuit breaker', 'Interruptor CA preliminar'), (result.acBreakerA ?? '—') + ' A'],

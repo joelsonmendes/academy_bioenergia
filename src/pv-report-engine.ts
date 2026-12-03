@@ -24,6 +24,15 @@ export type PVInputs = typeof pvDefaults;
 export type PVInputKey = keyof PVInputs;
 export interface PVLoad {id: string;name: string;quantity: number;watts: number;hours: number;startFactor: number;critical: boolean}
 export interface DatasheetRef {id: string;name: string;size: number;addedAt: string}
+// Explicitly entered datasheet or site values. Missing entries remain pending in legacy studies.
+export const engineeringLimits = {
+  availableArea:[.1, 100000], acFaultKA:[.01, 100], acBreakingKA:[.01, 100], acMaxBreakerA:[1, 3000],
+  unitMinV:[1, 1500], unitMaxV:[2, 1500], unitChargeA:[.1, 2000], unitPeakA:[.1, 5000],
+  unitParallelMax:[1, 1000], backupPF:[.1, 1], backupKVA:[.1, 1000], backupSurgeKVA:[.1, 1000],
+  epsV:[100, 1000], epsIz:[.1, 3000], epsBreakerA:[1, 3000], epsLength:[0, 1000], epsSection:[1.5, 240], epsDrop:[.1, 10]
+} as const;
+export type PVEngineeringKey = keyof typeof engineeringLimits;
+export type PVEngineering = Partial<Record<PVEngineeringKey, number>>;
 export interface PVProject {
   version: 1;id: string;system: PVSystem;title: string;designer: string;registration: string;
   client: {name: string;contact: string;consumerUnit: string};
@@ -34,7 +43,7 @@ export interface PVProject {
   hasBatteryPort: boolean;hasEPS: boolean;locationConfirmed: boolean;
   moduleConfirmed: boolean;inverterConfirmed: boolean;batteryConfirmed: boolean;
   cableMethod: 'prysun40' | 'manual';attachments: {module?: DatasheetRef;inverter?: DatasheetRef};
-  notes: string;
+  notes: string;engineering?: PVEngineering;
 }
 const initialLoads: PVLoad[] = [
   {id: 'lighting', name: 'Iluminação', quantity: 10, watts: 10, hours: 5, startFactor: 1, critical: true},
@@ -80,7 +89,7 @@ export const pvLimits: Record<PVInputKey, [number, number]> = {
   acLength: [0, 1000], acSection: [1.5, 240], acIz: [0, 3000], acCorrection: [.1, 1.5], acDrop: [.1, 10],
   batteryIz: [0, 3000], manualNs: [1, 200], manualStrings: [1, 900]
 };
-const integerKeys: PVInputKey[] = ['mppts', 'stringsPerMppt', 'batterySeriesMax', 'manualNs', 'manualStrings', 'phases'];
+const integerKeys: PVInputKey[] = ['mppts', 'stringsPerMppt', 'batterySeriesMax', 'manualNs', 'manualStrings', 'phases', 'days'];
 export function validPVInputs(input: unknown): input is PVInputs {
   if (!input || typeof input !== 'object') return false;
   const v = input as PVInputs;
@@ -99,6 +108,16 @@ export function validPVLoads(value: unknown): value is PVLoad[] {
     new Set(value.map(load => load.id)).size === value.length;
 }
 
+function validEngineering(value: unknown): boolean {
+  if (value === undefined) return true;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  return Object.entries(value).every(([key, reading]) => {
+    if (!Object.hasOwn(engineeringLimits, key) || typeof reading !== 'number' || !Number.isFinite(reading)) return false;
+    const [min, max] = engineeringLimits[key as PVEngineeringKey];
+    return reading >= min && reading <= max && (key !== 'unitParallelMax' || Number.isInteger(reading));
+  });
+}
+
 export function validPVProject(value: unknown): value is PVProject {
   const p = value as PVProject;
   return !!p && p.version === 1 && typeof p.id === 'string' && /^[a-zA-Z0-9-]{8,80}$/.test(p.id) &&
@@ -106,7 +125,7 @@ export function validPVProject(value: unknown): value is PVProject {
     [p.title, p.designer, p.registration, p.moduleName, p.inverterName, p.batteryName].every(v => shortText(v)) &&
     !!p.client && Object.values(p.client).length === 3 && Object.values(p.client).every(v => shortText(v)) &&
     !!p.site && ['region', 'uf', 'city', 'cep', 'address', 'locationNote'].every(key => shortText(p.site[key as keyof typeof p.site], 400)) &&
-    validPVLoads(p.loads) &&
+    validPVLoads(p.loads) && validEngineering(p.engineering) &&
     (p.solar === null || validSolarClimate(p.solar)) && ['manual', 'annual', 'worst'].includes(p.solarMode) &&
     ['auto', 'manual'].includes(p.stringMode) && ['manual', 'prysun40'].includes(p.cableMethod) &&
     ['hasBatteryPort', 'hasEPS', 'locationConfirmed', 'moduleConfirmed', 'inverterConfirmed', 'batteryConfirmed'].every(key => typeof p[key as keyof PVProject] === 'boolean') &&
@@ -133,7 +152,7 @@ export interface PVCalculation {
   acCurrent: number;acBreakerA: number | null;acIz: number;acDropV: number;acDropPercent: number;
   batteryNeededKwh: number;batterySeries: number;batteryParallel: number;batteryUnits: number;batteryKwh: number;
   batteryUsableKwh: number;batteryCurrent: number;batteryFuseA: number | null;chargeCurrent: number;
-  roofArea: number;
+  roofArea: number;batterySurgeCurrent: number;epsCurrent: number | null;epsDropPercent: number | null;
 }
 
 // Energy balance shared by the preliminary estimate and the electrical project.
@@ -157,6 +176,7 @@ export function sizePVEnergy(system: PVSystem, v: PVInputs, loads: readonly PVLo
 export function calculatePV(p: PVProject): PVCalculation | null {
   if (!validPVProject(p)) return null;
   const v = p.inputs;
+  const e = p.engineering ?? {};
   const storage = p.system !== 'ongrid';
   const checks: PVCheck[] = [];
   const check = (id: string, ok: boolean, title: Localized, detail: string) =>
@@ -177,12 +197,20 @@ export function calculatePV(p: PVProject): PVCalculation | null {
   const vmpCold = v.vmp * (1 + v.betaVmp / 100 * (v.minTemp - 25));
   const correctedIsc = v.isc * v.iscFactor * (1 + v.alphaIsc / 100 * Math.max(0, v.maxCellTemp - 25));
   const correctedImp = v.imp * v.iscFactor;
-  const nsMin = Math.max(1, Math.ceil(v.mpptMin / vmpHot), Math.ceil(v.startV / vocHot));
-  const nsMax = Math.min(200, Math.floor(Math.min(v.inverterMaxV, v.moduleMaxV) / vocCold), Math.floor(v.mpptMax / vmpCold));
+  const rho = .0175 * (1 + .00393 * (v.cableTemp - 20));
+  const sectionIndex = cableSections.indexOf(v.dcSection);
+  const dcR20 = p.cableMethod === 'prysun40' ? prysunR20[sectionIndex] ?? Infinity : v.dcR20;
+  const dcResistance = dcR20 * (1 + .00393 * (v.cableTemp - 20));
+  const dcDropV = 2 * dcResistance * v.dcLength / 1000 * correctedImp;
+  const nsMin = Math.max(1, Math.ceil((v.mpptMin + dcDropV) / vmpHot), Math.ceil(v.startV / vocHot));
+  const voltageLimit = Math.min(v.inverterMaxV, v.moduleMaxV);
+  // Match the strict maximum-voltage check even on an exact multiple of module Voc.
+  const nsMax = Math.min(200, Math.ceil(voltageLimit / vocCold) - 1, Math.floor(v.mpptMax / vmpCold));
   const candidates: {ns: number;strings: number;extra: number;unused: number}[] = [];
   for (let ns = nsMin; ns <= nsMax; ns++) {
     const strings = Math.max(1, Math.ceil(neededModules / ns));
     const parallel = Math.ceil(strings / v.mppts);
+    if (ns * strings * v.moduleW > v.inverterDCW || ns * vocCold >= voltageLimit) continue;
     if (parallel > v.stringsPerMppt || parallel * correctedImp > v.mpptA || parallel * correctedIsc > v.mpptIsc) continue;
     candidates.push({ns, strings, extra: ns * strings - neededModules, unused: Math.max(0, v.mppts - strings)});
   }
@@ -198,25 +226,22 @@ export function calculatePV(p: PVProject): PVCalculation | null {
   const dailyGeneration = installedKWp * dailyYield;
   const stringVoc = ns * vocCold;
   const stringVmpHot = ns * vmpHot;
-  const dcCurrent = correctedIsc;
   const mpptCurrent = parallel * correctedImp;
   const mpptShortCircuit = parallel * correctedIsc;
   const reverseA = (parallel - 1) * correctedIsc + v.backfeedA;
   const fuseNeeded = reverseA > v.moduleReverse;
   const fuseA = fuseRatings.find(a => a >= v.fuseFactor * v.isc && a > 1.5 * v.isc && a < 2.4 * v.isc && a <= v.moduleFuse) ?? null;
-  const rho = .0175 * (1 + .00393 * (v.cableTemp - 20));
-  const sectionIndex = cableSections.indexOf(v.dcSection);
-  const dcR20 = p.cableMethod === 'prysun40' ? prysunR20[sectionIndex] ?? Infinity : v.dcR20;
-  const dcResistance = dcR20 * (1 + .00393 * (v.cableTemp - 20));
-  const dcDropV = 2 * dcResistance * v.dcLength / 1000 * correctedImp;
+  // The MPPT short-circuit rating and minimum conducting capacity are separate criteria.
+  const dcCurrent = Math.max(correctedIsc, 1.5 * v.isc,
+    fuseNeeded ? fuseA ?? 0 : 1.5 * v.isc * (parallel - 1) + v.backfeedA);
   const dcDropPercent = stringVmpHot > 0 ? dcDropV / stringVmpHot * 100 : Infinity;
   const dcBaseIz = p.cableMethod === 'prysun40' ? prysun40[sectionIndex] ?? 0 : v.dcIz;
   const dcIz = dcBaseIz * v.dcCorrection * v.dcGroup;
   const protectionCurrent = fuseNeeded ? fuseA ?? Infinity : dcCurrent;
   const recommendedSection = cableSections.find((section, index) =>
-    section >= 4 && 2 * (p.cableMethod === 'prysun40' ? prysunR20[index] : v.dcR20 * v.dcSection / section) *
+    p.cableMethod === 'prysun40' && section >= 4 && 2 * prysunR20[index] *
       (1 + .00393 * (v.cableTemp - 20)) * v.dcLength / 1000 * correctedImp / stringVmpHot * 100 <= v.dcDrop &&
-    (p.cableMethod === 'manual' || prysun40[index] * v.dcCorrection * v.dcGroup >= Math.max(dcCurrent, protectionCurrent))) ?? null;
+    prysun40[index] * v.dcCorrection * v.dcGroup >= Math.max(dcCurrent, protectionCurrent)) ?? null;
   const acCurrent = Math.max(v.inverterAcA, v.inverterKW * 1000 / ((v.phases === 3 ? Math.sqrt(3) : 1) * v.acV * v.pf));
   const acBreakerA = breakerRatings.find(a => a >= acCurrent) ?? null;
   const acIz = v.acIz * v.acCorrection;
@@ -232,9 +257,15 @@ export function calculatePV(p: PVProject): PVCalculation | null {
   const batteryKwh = batteryUnits * v.unitV * v.batteryAh / 1000;
   const batteryUsableKwh = batteryKwh * v.dod / 100 * v.batteryDisEff / 100 * v.inverterEff / 100;
   const chargeCurrent = storage ? installedKWp * 1000 / v.batteryMinV : 0;
+  const batterySurgeCurrent = storage ? surgeKW * 1000 / (v.batteryMinV * v.inverterEff / 100) : 0;
+  // EPS model is for a dedicated two-wire circuit, independent from the grid AC conductors.
+  const epsCurrent = p.system === 'hybrid' && e.backupKVA && e.epsV ? e.backupKVA * 1000 / e.epsV : null;
+  const epsDropPercent = epsCurrent !== null && e.epsV && e.epsLength !== undefined && e.epsSection
+    ? 200 * rho * e.epsLength * epsCurrent / (e.epsSection * e.epsV) : null;
+  const roofArea = modules * v.moduleArea;
 
   check('electrical-inputs', v.vmp < v.voc && v.imp <= v.isc && v.mpptMin < v.mpptMax && v.mpptMax <= v.inverterMaxV &&
-    v.minTemp < v.maxCellTemp && v.batteryRoundEff <= v.batteryDisEff,
+    v.minTemp < v.maxCellTemp && (!storage || (v.batteryRoundEff <= v.batteryDisEff && v.batteryMinV < v.batteryMaxV)),
     say('Coerência dos dados elétricos', 'Electrical data consistency', 'Coherencia de los datos eléctricos'),
     'Vmp < Voc · Imp ≤ Isc · MPPTmín < MPPTmáx ≤ Vccmáx · ηbat,ciclo ≤ ηbat,descarga');
   check('module-power', Math.abs(v.vmp * v.imp - v.moduleW) / v.moduleW <= .06,
@@ -243,16 +274,19 @@ export function calculatePV(p: PVProject): PVCalculation | null {
   check('string-voc', stringVoc < Math.min(v.inverterMaxV, v.moduleMaxV),
     say('Voc da string na temperatura mínima', 'String Voc at minimum temperature', 'Voc de la cadena a temperatura mínima'),
     fixed(stringVoc) + ' V < ' + fixed(Math.min(v.inverterMaxV, v.moduleMaxV)) + ' V');
-  check('string-mppt', stringVmpHot >= v.mpptMin && ns * vmpCold <= v.mpptMax && ns * vocHot >= v.startV,
+  if (p.stringMode === 'auto' && !automatic) check('auto-arrangement', false,
+    say('Nenhum arranjo automático compatível', 'No compatible automatic arrangement', 'Sin configuración automática compatible'),
+    'V · A · W · MPPT');
+  check('string-mppt', stringVmpHot - dcDropV >= v.mpptMin && ns * vmpCold <= v.mpptMax && ns * vocHot >= v.startV,
     say('Janela MPPT e tensão de partida', 'MPPT window and startup voltage', 'Ventana MPPT y tensión de arranque'),
-    fixed(v.mpptMin) + ' ≤ ' + fixed(stringVmpHot) + '…' + fixed(ns * vmpCold) + ' ≤ ' + fixed(v.mpptMax) + ' V');
+    fixed(v.mpptMin) + ' ≤ ' + fixed(stringVmpHot - dcDropV) + '…' + fixed(ns * vmpCold) + ' ≤ ' + fixed(v.mpptMax) + ' V');
   check('mppt-current', mpptCurrent <= v.mpptA && mpptShortCircuit <= v.mpptIsc && parallel <= v.stringsPerMppt,
     say('Corrente e entradas por MPPT', 'Current and inputs per MPPT', 'Corriente y entradas por MPPT'),
     fixed(mpptCurrent) + ' / ' + fixed(v.mpptA) + ' A · Isc ' + fixed(mpptShortCircuit) + ' / ' + fixed(v.mpptIsc) + ' A');
   check('dc-power', installedKWp * 1000 <= v.inverterDCW,
     say('Potência FV máxima admitida pelo inversor', 'Inverter maximum PV power', 'Potencia FV máxima del inversor'),
     fixed(installedKWp) + ' / ' + fixed(v.inverterDCW / 1000) + ' kWp');
-  check('energy', dailyGeneration + .00001 >= targetDaily,
+  check('energy', targetDaily > 0 && dailyGeneration + .00001 >= targetDaily,
     say('Atendimento da meta energética', 'Energy target coverage', 'Cobertura del objetivo energético'),
     fixed(dailyGeneration) + ' ≥ ' + fixed(targetDaily) + ' kWh/dia');
   check('dc-cable', dcDropPercent <= v.dcDrop && dcIz >= dcCurrent && (!fuseNeeded || (!!fuseA && fuseA <= dcIz)),
@@ -264,6 +298,20 @@ export function calculatePV(p: PVProject): PVCalculation | null {
   check('ac-protection', !!acBreakerA && acBreakerA <= acIz && acDropPercent <= v.acDrop,
     say('Circuito CA e disjuntor', 'AC circuit and circuit breaker', 'Circuito CA e interruptor'),
     'Ib ' + fixed(acCurrent) + ' A ≤ In ' + (acBreakerA ?? '—') + ' A ≤ Iz ' + fixed(acIz) + ' A · ΔV ' + fixed(acDropPercent) + '%');
+  if (e.availableArea !== undefined) check('roof-area', roofArea <= e.availableArea,
+    say('Área líquida disponível para os módulos', 'Net area available for modules', 'Superficie neta disponible para módulos'),
+    fixed(roofArea) + ' / ' + fixed(e.availableArea) + ' m²');
+  else review('roof-layout', say('Levantar área, afastamentos e layout do arranjo', 'Survey area, clearances and array layout', 'Verificar superficie, distancias y diseño del conjunto'));
+  if (e.acFaultKA && e.acBreakingKA) check('ac-breaking', e.acBreakingKA >= e.acFaultKA,
+    say('Capacidade de interrupção CA no ponto da proteção', 'AC breaking capacity at the protective device', 'Poder de corte CA en el punto de protección'),
+    'Icc ' + fixed(e.acFaultKA) + ' kA · Icn/Icu ' + fixed(e.acBreakingKA) + ' kA');
+  else review('ac-fault-pending', say('Informar Icc presumida e capacidade de interrupção CA', 'Provide prospective fault current and AC breaking capacity', 'Informar corriente de falla prevista y poder de corte CA'));
+  if (e.acMaxBreakerA) check('ac-manufacturer-limit', acBreakerA !== null && acBreakerA <= e.acMaxBreakerA,
+    say('Limite de disjuntor CA do fabricante', 'Manufacturer AC breaker limit', 'Límite de interruptor CA del fabricante'),
+    'In ' + (acBreakerA ?? '—') + ' / ' + e.acMaxBreakerA + ' A');
+  else review('ac-manufacturer-pending', say('Conferir proteção CA máxima do fabricante', 'Verify manufacturer maximum AC protection', 'Verificar protección CA máxima del fabricante'));
+  if (p.system !== 'offgrid') review('grid-connection',
+    say('Conferir ponto de conexão, padrão de entrada, anti-ilhamento e condições da distribuidora', 'Verify connection point, service entrance, anti-islanding and utility conditions', 'Verificar punto de conexión, acometida, anti-isla y requisitos de la distribuidora'));
   if (storage) {
     check('battery-port', p.hasBatteryPort && v.batteryV >= v.batteryMinV && v.batteryV <= v.batteryMaxV &&
       Math.abs(batterySeries * v.unitV - v.batteryV) < .01 && batterySeries <= v.batterySeriesMax,
@@ -284,6 +332,35 @@ export function calculatePV(p: PVProject): PVCalculation | null {
     check('backup-load', p.hasEPS && peakKW <= (p.system === 'hybrid' ? v.epsKW : v.inverterKW) && surgeKW <= v.inverterSurgeKW,
       say('Saída autônoma e partida das cargas', 'Stand-alone output and starting loads', 'Salida autónoma y arranque de cargas'),
       fixed(peakKW) + ' kW · partida ' + fixed(surgeKW) + ' kW · inversor ' + v.inverterKW + ' kW');
+    if (e.unitMinV && e.unitMaxV) check('battery-operating-voltage',
+      e.unitMinV <= v.unitV && e.unitMaxV >= v.unitV && e.unitMinV < e.unitMaxV &&
+      batterySeries * e.unitMinV >= v.batteryMinV && batterySeries * e.unitMaxV <= v.batteryMaxV,
+      say('Faixa de operação do banco dentro da porta do inversor', 'Bank operating voltage within inverter port range', 'Rango del banco dentro del puerto del inversor'),
+      fixed(e.unitMinV * batterySeries) + '–' + fixed(e.unitMaxV * batterySeries) + ' V / ' + v.batteryMinV + '–' + v.batteryMaxV + ' V');
+    else review('battery-range-pending', say('Informar limites reais de operação da bateria e setpoints', 'Enter actual battery operating limits and setpoints', 'Informar límites reales de operación de la batería y ajustes'));
+    if (e.unitParallelMax) check('battery-parallel', batteryParallel <= e.unitParallelMax,
+      say('Associação máxima em paralelo do fabricante', 'Manufacturer maximum parallel configuration', 'Asociación máxima en paralelo del fabricante'),
+      batteryParallel + ' / ' + e.unitParallelMax);
+    else review('battery-parallel-pending', say('Verificar número máximo de unidades em paralelo', 'Verify maximum number of parallel units', 'Verificar número máximo de unidades en paralelo'));
+    if (e.unitChargeA) check('battery-charge-bms', v.chargeA <= batteryParallel * e.unitChargeA,
+      say('Limite configurado de carga versus capacidade admissível do banco', 'Configured charging limit versus bank rating', 'Límite configurado de carga frente a capacidad del banco'),
+      fixed(v.chargeA) + ' / ' + fixed(batteryParallel * e.unitChargeA) + ' A');
+    else review('battery-charge-pending', say('Conferir limite e configuração de carga do BMS', 'Verify BMS charge limit and configuration', 'Verificar límite y configuración de carga del BMS'));
+    if (e.unitPeakA) check('battery-surge', batterySurgeCurrent <= batteryParallel * e.unitPeakA,
+      say('Corrente CC estimada na partida versus pico admissível do banco', 'Estimated DC starting current versus allowable bank peak', 'Corriente CC estimada de arranque frente al pico admisible del banco'),
+      fixed(batterySurgeCurrent) + ' / ' + fixed(batteryParallel * e.unitPeakA) + ' A');
+    else review('battery-peak-pending', say('Conferir corrente e duração do pico do BMS', 'Verify BMS peak current and duration', 'Verificar corriente y duración del pico del BMS'));
+    if (e.backupPF && e.backupKVA && e.backupSurgeKVA) check('backup-apparent', peakKW / e.backupPF <= e.backupKVA && surgeKW / e.backupPF <= e.backupSurgeKVA,
+      say('Potência aparente contínua e de partida na saída autônoma', 'Continuous and surge apparent power at backup output', 'Potencia aparente continua y de arranque en la salida autónoma'),
+      fixed(peakKW / e.backupPF) + ' / ' + e.backupKVA + ' kVA · ' + fixed(surgeKW / e.backupPF) + ' / ' + e.backupSurgeKVA + ' kVA');
+    else review('backup-kva-pending', say('Informar fator de potência e capacidades em kVA contínua e de pico', 'Enter power factor and continuous and surge kVA ratings', 'Informar factor de potencia y capacidades en kVA continua y de pico'));
+    if (p.system === 'hybrid') {
+      if (epsCurrent !== null && epsDropPercent !== null && e.epsBreakerA && e.epsIz && e.epsDrop) check('eps-circuit',
+        epsCurrent <= e.epsBreakerA && e.epsBreakerA <= e.epsIz && epsDropPercent <= e.epsDrop,
+        say('Circuito dedicado EPS de dois condutores ativos', 'Dedicated two-wire EPS circuit', 'Circuito EPS dedicado de dos conductores activos'),
+        'Ib ' + fixed(epsCurrent) + ' · In ' + e.epsBreakerA + ' · Iz ' + e.epsIz + ' A · ΔV ' + fixed(epsDropPercent) + ' / ' + e.epsDrop + '%');
+      else review('eps-circuit-pending', say('Dimensionar circuito EPS separado e validar transferência e neutro', 'Size separate EPS circuit and verify transfer and neutral', 'Dimensionar circuito EPS separado y verificar transferencia y neutro'));
+    }
     if (!p.batteryConfirmed) review('battery-datasheet', say('Conferir datasheet, BMS e associação das baterias', 'Verify battery datasheet, BMS and configuration', 'Verificar ficha de batería, BMS y asociación'));
     review('battery-engineering', say('Validar ramais de bateria, curto-circuito e tempo de recarga', 'Validate battery branches, short-circuit and recharge time', 'Validar ramales de batería, cortocircuito y tiempo de recarga'));
   }
@@ -298,14 +375,15 @@ export function calculatePV(p: PVProject): PVCalculation | null {
   if (!p.inverterConfirmed) review('inverter-datasheet', say('Conferir inversor, MPPT e funções de operação no datasheet', 'Verify inverter, MPPT and operating modes against its datasheet', 'Verificar inversor, MPPT y modos de operación en la ficha técnica'));
   if (p.solarMode === 'manual' || !monthlyPOA) review('solar-manual', say('HSP manual adotada como premissa do estudo', 'Manual peak sun hours used as a study assumption', 'HSP manual adoptada como supuesto del estudio'), fixed(hsp) + ' h/dia');
   if (storage && p.solarMode !== 'worst') review('solar-seasonality', say('Avaliar o mês crítico e a continuidade do suprimento', 'Assess the critical month and supply continuity', 'Evaluar el mes crítico y la continuidad del suministro'));
-  review('site-engineering', say('Validar método de instalação, DPS, aterramento e capacidade de interrupção', 'Validate installation method, surge protection, earthing and interrupting capacity', 'Validar instalación, protección contra sobretensiones, tierra y poder de corte'));
+  review('site-engineering', say('Verificar layout, estrutura, sombreamento, cabos, DPS/DR, aterramento e equipotencialização', 'Verify layout, structure, shading, cables, SPD/RCD, earthing and bonding', 'Verificar diseño, estructura, sombras, cables, DPS/DR, tierra y equipotencialización'));
+  review('commissioning', say('Planejar documentação executiva, inspeções, ensaios e comissionamento', 'Plan installation documents, inspections, tests and commissioning', 'Planificar documentación de ejecución, inspecciones, pruebas y puesta en servicio'));
   return {
     checks, hsp, monthlyPOA, dailyLoad, criticalDaily, peakKW, surgeKW, targetDaily, requiredKWp,
-    recommendedInverterKW: Math.max(installedKWp / v.dcAc, storage ? peakKW : 0),
+    recommendedInverterKW: p.system === 'offgrid' ? peakKW : Math.max(installedKWp / v.dcAc, storage ? peakKW : 0),
     modules, ns, strings, distribution, installedKWp, dailyGeneration, monthlyGeneration: dailyGeneration * v.days,
     vocCold, vmpHot, vmpCold, vocHot, stringVoc, stringVmpHot, dcCurrent, mpptCurrent, mpptShortCircuit, fuseA, fuseNeeded, reverseA,
     dcIz, dcResistance, dcDropV, dcDropPercent, recommendedSection, rho, acCurrent, acBreakerA, acIz, acDropV, acDropPercent,
     batteryNeededKwh, batterySeries, batteryParallel, batteryUnits, batteryKwh, batteryUsableKwh, batteryCurrent, batteryFuseA, chargeCurrent,
-    roofArea: modules * v.moduleArea
+    roofArea, batterySurgeCurrent, epsCurrent, epsDropPercent
   };
 }
