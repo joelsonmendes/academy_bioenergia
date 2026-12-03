@@ -164,14 +164,22 @@ export async function buildPVReport(project: PVProject, result: PVCalculation, l
       'Manual peak sun hours for the specified plane. Confirm source, tilt, azimuth and critical month. Changing the plane requires revising this assumption.',
       'HSP manual del plano informado. Confirmar fuente, inclinación, acimut y mes crítico. Cambiar el plano exige revisar este supuesto.'));
   }
-  heading(t('2. Inventário de cargas', '2. Load inventory', '2. Inventario de cargas'));
-  table([t('Carga', 'Load', 'Carga'), 'Qtd.', 'W', 'h/dia', 'kWh/dia', t('Crítica', 'Critical', 'Crítica')], project.loads.map(load => [
-    load.name, String(load.quantity), n(load.watts, 0), n(load.hours, 1), n(load.quantity * load.watts * load.hours / 1000),
-    load.critical ? t('Sim', 'Yes', 'Sí') : t('Não', 'No', 'No')
-  ]), [60, 16, 26, 24, 30, 24]);
-  paragraph(t('Horas de uso equivalentes devem representar o ciclo de trabalho. A partida considera o pior acionamento individual com as demais cargas declaradas em operação.',
-    'Equivalent use hours must represent duty cycle. Starting power assumes the worst individual start with other declared loads running.',
-    'Las horas equivalentes representan el ciclo de trabajo. El arranque considera la peor partida individual con las demás cargas declaradas en funcionamiento.'));
+  if (project.system === 'ongrid') {
+    heading(t('2. Meta de geração', '2. Generation target', '2. Meta de generación'));
+    paragraph(t('Meta média diária = consumo do período × cobertura ÷ dias de referência.',
+      'Average daily target = billing-period consumption × target coverage ÷ reference days.',
+      'Meta diaria media = consumo del período × cobertura ÷ días de referencia.'));
+    resultTable([[t('Meta média diária', 'Average daily target', 'Meta diaria media'), n(result.targetDaily) + ' kWh/dia']]);
+  } else {
+    heading(t('2. Inventário de cargas', '2. Load inventory', '2. Inventario de cargas'));
+    table([t('Carga', 'Load', 'Carga'), 'Qtd.', 'W', 'h/dia', 'kWh/dia', t('Crítica', 'Critical', 'Crítica')], project.loads.map(load => [
+      load.name, String(load.quantity), n(load.watts, 0), n(load.hours, 1), n(load.quantity * load.watts * load.hours / 1000),
+      load.critical ? t('Sim', 'Yes', 'Sí') : t('Não', 'No', 'No')
+    ]), [60, 16, 26, 24, 30, 24]);
+    paragraph(t('Horas de uso equivalentes devem representar o ciclo de trabalho. A partida considera o pior acionamento individual com as demais cargas declaradas em operação.',
+      'Equivalent use hours must represent duty cycle. Starting power assumes the worst individual start with other declared loads running.',
+      'Las horas equivalentes representan el ciclo de trabajo. El arranque considera la peor partida individual con las demás cargas declaradas en funcionamiento.'));
+  }
 
   newPage();
   heading(t('3. Equipamentos e configuração elétrica', '3. Equipment and electrical configuration', '3. Equipos y configuración eléctrica'));

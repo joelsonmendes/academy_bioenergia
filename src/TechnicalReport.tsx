@@ -10,7 +10,7 @@ import type {PVReportDraft} from './pv-report-storage';
 import {PVUnifilar} from './PVUnifilar';
 import {exportPVReport} from './pv-report-pdf';
 
-const stepLabels = [
+const reportStepLabels = [
   T('Cliente e local', 'Client and site', 'Cliente y lugar'),
   T('Consumo e cargas', 'Demand and loads', 'Consumo y cargas'),
   T('Equipamentos', 'Equipment', 'Equipos'),
@@ -58,6 +58,9 @@ export default function TechnicalReport({draft = 'main'}: {draft?: PVReportDraft
   const result = calculatePV(project);
   const v = project.inputs;
   const storage = project.system !== 'ongrid';
+  const stepLabels = reportStepLabels.map((label, index) => index === 1 && !storage
+    ? T('Consumo e geração', 'Consumption and generation', 'Consumo y generación')
+    : label);
   const errors = result?.checks.filter(check => check.kind === 'error').length ?? 0;
   const n = (value: number | null, digits = 2) => format(value, lang, digits);
 
@@ -425,16 +428,22 @@ export default function TechnicalReport({draft = 'main'}: {draft?: PVReportDraft
       </div>}
 
       {step === 1 && <section className="pv-card">
-        {sectionTitle('02 / ' + q('DEMANDA', 'DEMAND', 'DEMANDA'), q('Consumo e inventário de cargas', 'Consumption and load inventory', 'Consumo e inventario de cargas'))}
+        {sectionTitle('02 / ' + q('DEMANDA', 'DEMAND', 'DEMANDA'), storage
+          ? q('Consumo e inventário de cargas', 'Consumption and load inventory', 'Consumo e inventario de cargas')
+          : q('Consumo e meta de geração', 'Consumption and generation target', 'Consumo y meta de generación'))}
         {project.system !== 'offgrid' && fields(['monthlyKwh', 'days', 'coverage'])}
         <p className="pv-note">{project.system === 'offgrid'
           ? q('No off-grid, a energia diária vem do inventário. Preencha as horas equivalentes de uso e os fatores de partida.',
             'Off-grid daily energy comes from the inventory. Enter equivalent operating hours and starting factors.',
             'En off-grid, la energía diaria viene del inventario. Introduce horas equivalentes y factores de arranque.')
-          : q('On-grid usa o consumo mensal como meta. No híbrido, as cargas críticas dimensionam o banco de backup e a saída EPS.',
-            'On-grid uses monthly demand as the target. In hybrid systems, critical loads size the backup bank and EPS output.',
-            'On-grid usa el consumo mensual como objetivo. En híbrido, las cargas críticas dimensionan batería y salida EPS.')}</p>
-        <div className="pv-table-scroll"><table className="pv-loads">
+          : project.system === 'hybrid'
+            ? q('Use o consumo da fatura para definir a meta de geração. Marque as cargas críticas para dimensionar bateria e saída EPS.',
+              'Use billed consumption to set the generation target. Mark critical loads to size the battery and EPS output.',
+              'Use el consumo de la factura para definir la meta de generación. Marque las cargas críticas para dimensionar batería y salida EPS.')
+            : q('Use o consumo da fatura, os dias de referência e a cobertura desejada. Exemplo: 600 kWh em 30 dias com 100% de cobertura correspondem a uma meta média de 20 kWh/dia.',
+              'Enter billed consumption, reference days and target coverage. Example: 600 kWh over 30 days at 100% coverage yields an average target of 20 kWh/day.',
+              'Ingrese el consumo facturado, los días de referencia y la cobertura deseada. Ejemplo: 600 kWh en 30 días con cobertura del 100% dan una meta media de 20 kWh/día.')}</p>
+        {storage && <><div className="pv-table-scroll"><table className="pv-loads">
           <thead><tr><th>{q('Equipamento', 'Equipment', 'Equipo')}</th><th>{q('Qtd.', 'Qty.', 'Cant.')}</th><th>W</th><th>h/dia</th><th>{q('Partida ×', 'Start ×', 'Arranque ×')}</th><th>{q('Crítica', 'Critical', 'Crítica')}</th><th>kWh/dia</th><th/></tr></thead>
           <tbody>{project.loads.map(row => <tr key={row.id}>
             <td><input aria-label={q('Nome da carga', 'Load name', 'Nombre de carga') + ' · ' + row.name} value={row.name} maxLength={120} onChange={event => updateLoad(row.id, {name: event.target.value})}/></td>
@@ -450,12 +459,14 @@ export default function TechnicalReport({draft = 'main'}: {draft?: PVReportDraft
         </table></div>
         <Button icon="plus" disabled={project.loads.length >= 30} onClick={() => setProject(p => ({...p, loads: [...p.loads, {id: pvId(), name: q('Nova carga', 'New load', 'Nueva carga'), quantity: 1, watts: 100, hours: 1, startFactor: 1, critical: true}]}))}>
           {q('Adicionar carga', 'Add load', 'Añadir carga')}
-        </Button>
+        </Button></>}
         {result && resultRows([
-          [q('Energia diária do inventário', 'Daily inventory energy', 'Energía diaria del inventario'), n(result.dailyLoad) + ' kWh'],
-          [q('Meta diária do arranjo FV', 'Daily PV array target', 'Objetivo diario del generador FV'), n(result.targetDaily) + ' kWh'],
-          [q('Demanda simultânea de cálculo', 'Simultaneous design demand', 'Demanda simultánea de cálculo'), n(result.peakKW) + ' kW'],
-          [q('Pior partida individual estimada', 'Worst estimated individual start', 'Peor arranque individual estimado'), n(result.surgeKW) + ' kW']
+          [q('Meta diária do arranjo FV', 'Daily PV array target', 'Objetivo diario del generador FV'), n(result.targetDaily) + ' kWh/dia'],
+          ...(storage ? [
+            [q('Energia diária do inventário', 'Daily inventory energy', 'Energía diaria del inventario'), n(result.dailyLoad) + ' kWh/dia'],
+            [q('Demanda simultânea de cálculo', 'Simultaneous design demand', 'Demanda simultánea de cálculo'), n(result.peakKW) + ' kW'],
+            [q('Pior partida individual estimada', 'Worst estimated individual start', 'Peor arranque individual estimado'), n(result.surgeKW) + ' kW']
+          ] as [string, string][] : [])
         ])}
         <h3>{q('Premissas energéticas', 'Energy assumptions', 'Supuestos energéticos')}</h3>
         {fields(['pr', 'dcAc'])}
@@ -463,7 +474,11 @@ export default function TechnicalReport({draft = 'main'}: {draft?: PVReportDraft
           ? q('PR cobre perdas do arranjo e cabeamento. O modelo aplica separadamente eficiência do inversor e do ciclo de bateria, supondo conservadoramente toda a energia através do banco.',
             'PR covers array and wiring losses. The model separately applies inverter and battery round-trip efficiencies, conservatively routing all energy through the bank.',
             'PR cubre pérdidas del generador y cableado. Se aplican aparte eficiencias del inversor y del ciclo de batería, suponiendo toda la energía a través del banco.')
-          : q('PR representa as perdas globais de geração adotadas no estudo, incluindo conversão. No híbrido, autonomia e recarga das baterias exigem analisar o perfil horário.',
+          : project.system === 'ongrid'
+            ? q('PR representa o efeito das perdas globais de geração, incluindo a conversão. A relação CC/CA é uma referência para a potência do inversor.',
+              'PR accounts for overall generation losses, including conversion. The DC/AC ratio is a reference for inverter sizing.',
+              'PR representa las pérdidas globales de generación, incluida la conversión. La relación CC/CA es una referencia para la potencia del inversor.')
+            : q('PR representa as perdas globais de geração adotadas no estudo, incluindo conversão. No híbrido, autonomia e recarga das baterias exigem analisar o perfil horário.',
             'PR represents study-assumed overall generation losses, including conversion. Hybrid battery autonomy and recharging require hourly profile analysis.',
             'PR representa las pérdidas globales adoptadas, incluida conversión. Autonomía y recarga del híbrido requieren análisis del perfil horario.')}</p>
       </section>}
