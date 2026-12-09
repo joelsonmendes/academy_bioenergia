@@ -216,6 +216,10 @@ export default function PVCalculator() {
       </div>
       <Button icon="reset" onClick={example}>{q('Carregar exemplo de 450 kWh', 'Load 450 kWh example', 'Cargar ejemplo de 450 kWh')}</Button>
     </header>
+    <aside aria-label="Situação da auditoria técnica" style={{margin:"12px auto",padding:"12px 16px",border:"1px solid #36d4a0",borderRadius:12,background:"#102b2c",color:"#eff7ff",display:"flex",alignItems:"center",gap:12,maxWidth:1140}}>
+      <svg viewBox="0 0 48 48" width="36" height="36" fill="none" stroke="#36d4a0" strokeWidth="3" aria-hidden="true"><path d="M24 3 42 10v13c0 12-10 19-18 22C16 42 6 35 6 23V10Z"/><path d="m15 24 6 6 13-14"/></svg>
+      <div><strong style={{color:"#8df2ce"}}>SENAI HUB TECH TOOLS · CÁLCULOS TESTADOS</strong><br/><small>BIO-FV-AUD-2026-12-09-01 · Energia FV, autonomia e transferência de premissas da calculadora à memória. Outros módulos e homologação integral pendentes.</small><br/><small>Estimativa didática; não constitui projeto executivo ou certificação normativa.</small></div>
+    </aside>
     <div className="pv-calc-modes" role="group" aria-label={q('Tipo de sistema fotovoltaico', 'PV system type', 'Tipo de sistema fotovoltaico')}>
       {modes.map(mode => <button key={mode.id} type="button" aria-pressed={system === mode.id} onClick={() => setSystem(mode.id)}>
         <Icon name={mode.icon}/><span><strong>{t(mode.label)}</strong><small>{t(mode.detail)}</small></span>
