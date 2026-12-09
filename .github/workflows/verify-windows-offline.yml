@@ -1,0 +1,81 @@
+name: Verify Windows offline installer
+on:
+  push:
+    branches: ['release/comunidades-offline-20261209']
+    paths: ['.github/workflows/verify-windows-offline.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: BioEnergia-Comunidades-Offline-2026-12-09
+          run-id: 48368375723
+          github-token: ${{ github.token }}
+          path: delivery
+      - name: Verify archive checksum, install and test bundled Windows runtime
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = Get-Item 'delivery/BioEnergia_Comunidades_Offline_Windows_x64.zip'
+          $line = Get-Content 'delivery/SHA256SUMS.txt' | Where-Object { $_ -match ('  ' + [regex]::Escape($zip.Name) + '$') }
+          if (!$line -or (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne ($line -split '  ')[0]) { throw 'ZIP checksum mismatch' }
+          $work = Join-Path $env:RUNNER_TEMP 'bioenergia windows validation'
+          Expand-Archive $zip.FullName -DestinationPath $work
+          $bundle = Join-Path $work 'BioEnergia_Comunidades_Offline_Windows_x64'
+          $node = Join-Path $bundle 'runtime/node.exe'
+          $dest = Join-Path $work 'installed academy'
+          & $node (Join-Path $bundle 'offline/install.mjs') --destination $dest --no-shortcut
+          if ($LASTEXITCODE -ne 0) { throw 'Installer failed' }
+          $installed = Get-Content (Join-Path $dest 'installation.json') -Raw | ConvertFrom-Json
+          $release = Join-Path $dest ('releases/' + $installed.release)
+          $localNode = Join-Path $release 'runtime/node.exe'
+          $script = Join-Path $release 'offline/desktop-server.mjs'
+          $data = Join-Path $dest 'cadernos'
+          $proc = Start-Process -FilePath $localNode -ArgumentList @('"' + $script + '"','--data','"' + $data + '"') -PassThru -RedirectStandardOutput (Join-Path $work 'stdout.log') -RedirectStandardError (Join-Path $work 'stderr.log')
+          try {
+            $ready = $false
+            for ($i=0; $i -lt 40; $i++) {
+              if ($proc.HasExited) { throw 'Local server exited' }
+              try { $r = Invoke-WebRequest -Uri 'http://127.0.0.1:47329/api/offline/status' -TimeoutSec 2; if ($r.StatusCode -eq 200) { $ready=$true; break } } catch { Start-Sleep -Milliseconds 250 }
+            }
+            if (!$ready) { throw 'Local server not ready' }
+            foreach ($path in @('index.html','app.js','styles.css','config.js','assets/biomass.webp','assets/tidal.webp','apostila-amazonia.html','sw.js')) {
+              $r = Invoke-WebRequest -Uri ('http://127.0.0.1:47329/' + $path)
+              if ($r.StatusCode -ne 200) { throw "Missing resource: $path" }
+            }
+            $app = (Invoke-WebRequest 'http://127.0.0.1:47329/app.js').Content
+            if ($app -notmatch 'BIO-AUD-2026-12-09') { throw 'Audit revision missing' }
+            $recordScript = Join-Path $release 'verify-record.mjs'
+            @'
+          import {newLearningRecord} from './server/learning-model.mjs';
+          const record=newLearningRecord();
+          record.sequence=3;
+          record.projectNote='Windows offline package validation';
+          const response=await fetch('http://127.0.0.1:47329/api/offline/notebook',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({profile:{id:'principal',name:'Caderno principal',createdAt:'2026-12-09T12:00:00Z'},record})});
+          if(!response.ok)throw new Error('Notebook write failed: '+response.status);
+          '@ | Set-Content -Path $recordScript -Encoding utf8
+            & $localNode $recordScript
+            if ($LASTEXITCODE -ne 0) { throw 'Notebook write failed' }
+            Remove-Item $recordScript
+          } finally {
+            if (!$proc.HasExited) { Stop-Process -Id $proc.Id -Force; $proc.WaitForExit() }
+            Get-Content (Join-Path $work 'stdout.log')
+            Get-Content (Join-Path $work 'stderr.log')
+          }
+          & $node (Join-Path $bundle 'offline/install.mjs') --destination $dest --no-shortcut
+          if ($LASTEXITCODE -ne 0) { throw 'Reinstall failed' }
+          $retained = Get-Content (Join-Path $data 'principal.json') -Raw | ConvertFrom-Json
+          if ($retained.record.sequence -ne 3 -or $retained.record.projectNote -ne 'Windows offline package validation') { throw 'Notebook not retained' }
+          @{platform='win-x64';archive_sha256='passed';bundled_runtime='passed';install='passed';local_server='passed';assets='passed';audit_revision='passed';disk_save='passed';reinstall_preserves_notebook='passed';physical_device_tested=$false;desktop_shortcut_tested=$false;internet_disconnected_tested=$false} | ConvertTo-Json | Set-Content WINDOWS_VALIDATION.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BioEnergia-Windows-Validation
+          path: WINDOWS_VALIDATION.json
+          if-no-files-found: error
+          retention-days: 90
