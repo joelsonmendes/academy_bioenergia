@@ -90,6 +90,7 @@ export default function Lab3D() {
   const hydro = source === 'hydro';
   return (
     <>
+      <aside aria-label="Auditoria técnica" style={{margin:"12px 0",padding:"12px 16px",border:"1px solid #36d4a0",borderRadius:12,background:"#102b2c",color:"#eff7ff",display:"flex",alignItems:"center",gap:12}}><svg viewBox="0 0 48 48" width="36" height="36" fill="none" stroke="#36d4a0" strokeWidth="3" aria-hidden="true"><path d="M24 3 42 10v13c0 12-10 19-18 22C16 42 6 35 6 23V10Z"/><path d="m15 24 6 6 13-14"/></svg><div><strong style={{color:"#8df2ce"}}>SENAI HUB TECH TOOLS · CÁLCULOS TESTADOS</strong><br/><small>BIO-3D-AUD-2026-12-09-01 · Motores de geração, bancada renovável, bombeamento e sombreamento FV. Renderização, interação e homologação integral pendentes.</small></div></aside>
       <nav className="lab3d-stations lab3d-modes" aria-label={t(T('Estações do Laboratório 3D', '3D lab stations', 'Estaciones del laboratorio 3D'))}>
         <button type="button" aria-pressed={!bench && !hydro && !wind} onClick={() => navigate('lab3d', 'biomass')}>
           <Icon name="bolt"/>{t(T('Usina de biomassa', 'Biomass power plant', 'Central de biomasa'))}
