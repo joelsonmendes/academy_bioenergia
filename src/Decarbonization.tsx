@@ -328,7 +328,7 @@ export default function Decarbonization() {
     setKind(next);
     open('lab');
   }
-  return <section className="carbon-page">
+  return <section className="carbon-page"><aside aria-label="Auditoria técnica" style={{margin:"12px 0",padding:"12px 16px",border:"1px solid #36d4a0",borderRadius:12,background:"#102b2c",color:"#eff7ff",display:"flex",alignItems:"center",gap:12}}><svg viewBox="0 0 48 48" width="36" height="36" fill="none" stroke="#36d4a0" strokeWidth="3" aria-hidden="true"><path d="M24 3 42 10v13c0 12-10 19-18 22C16 42 6 35 6 23V10Z"/><path d="m15 24 6 6 13-14"/></svg><div><strong style={{color:"#8df2ce"}}>SENAI HUB TECH TOOLS · CÁLCULOS TESTADOS</strong><br/><small>BIO-CO2-AUD-2026-12-09-01 · Estimativas de emissões e faixas legais da Lei 15.042/2024; não é inventário de GEE nem enquadramento definitivo. Uso didático; homologação integral pendente.</small></div></aside>
     <header className="carbon-hero">
       <img src={BIO_ASSETS['carbon-cover']} alt={t(carbonCases.electricity.alt)} width="1260" height="709"/>
       <div className="carbon-hero-overlay"/>
