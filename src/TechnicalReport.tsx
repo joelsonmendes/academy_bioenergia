@@ -249,10 +249,12 @@ export default function TechnicalReport({draft = 'main'}: {draft?: PVReportDraft
   async function generatePDF() {
     if (!result || !diagram.current || busy) return;
     const snapshot = structuredClone(project);
+    const verified = calculatePV(snapshot);
+    if (!verified) return;
     const svg = new XMLSerializer().serializeToString(diagram.current);
     setBusy('pdf');
     try {
-      const file = await exportPVReport(snapshot, result, lang, svg);
+      const file = await exportPVReport(snapshot, verified, lang, svg);
       const url = URL.createObjectURL(file.blob);
       setPdfDownload({url, filename: file.filename, snapshot: project, lang});
       const link = document.createElement('a');
@@ -291,6 +293,7 @@ export default function TechnicalReport({draft = 'main'}: {draft?: PVReportDraft
           }}/>
         </div>
       </Heading>
+      <aside aria-label="Auditoria técnica" style={{margin:"12px 0",padding:"12px 16px",border:"1px solid #36d4a0",borderRadius:12,background:"#102b2c",color:"#eff7ff",display:"flex",alignItems:"center",gap:12}}><svg viewBox="0 0 48 48" width="36" height="36" fill="none" stroke="#36d4a0" strokeWidth="3" aria-hidden="true"><path d="M24 3 42 10v13c0 12-10 19-18 22C16 42 6 35 6 23V10Z"/><path d="m15 24 6 6 13-14"/></svg><div><strong style={{color:"#8df2ce"}}>SENAI HUB TECH TOOLS · CÁLCULOS TESTADOS</strong><br/><small>BIO-REL-AUD-2026-12-09-01 · Dimensionamento energético, strings, corrente, queda de tensão, bateria e sinalização de incompatibilidades. PDF: revisão visual e homologação executiva pendentes.</small></div></aside>
       {draft === 'calculator' && <div className="pv-notice pv-calculator-handoff">
         <span>{q('Estudo da Calculadora FV. Confira o local, os datasheets e a configuração elétrica antes de emitir o relatório.',
           'PV Calculator study. Verify the site, datasheets and electrical configuration before issuing the report.',
