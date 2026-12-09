@@ -16,14 +16,14 @@ function validNumber(value: number | null, maximum: number): value is number {
 
 // The statutory bands alone do not establish whether a source is regulated.
 export function sbceBand(annualTonnes: number | null): EmissionsBand | null {
-  if (!validNumber(annualTonnes, maxCarbonActivity)) return null;
+  if (annualTonnes === null || !Number.isFinite(annualTonnes) || annualTonnes < 0) return null;
   if (annualTonnes > sbceThresholds.reconcile) return 'reconcile';
   if (annualTonnes > sbceThresholds.report) return 'report';
   return 'under';
 }
 
 export function estimateCarbon(kind: CarbonCase, {activity, factor, reduction}: CarbonInput) {
-  if (!validNumber(activity, maxCarbonActivity) || !validNumber(factor, 100) || !validNumber(reduction, 100)) return null;
+  if (!['microgrid','industry','electricity'].includes(kind) || !validNumber(activity, maxCarbonActivity) || !validNumber(factor, 100) || !validNumber(reduction, 100)) return null;
   // Diesel factors are kg CO2/L. Purchased electricity factors are t CO2/MWh.
   const tonnesPerUnit = kind === 'electricity' ? factor : factor / 1000;
   const savedActivity = activity * reduction / 100;
