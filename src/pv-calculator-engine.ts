@@ -68,7 +68,12 @@ export function createPVStudy(preview: PVPreview, labels: {title: string; module
   const base = previous ?? newPVProject();
   const inputs = {...base.inputs};
   for (const field of inputFields(preview.system)) inputs[field] = preview.inputs[field];
+  if (preview.system !== 'ongrid') {
+    for (const key of ['inverterEff','batteryRoundEff','batteryDisEff'] as const) inputs[key] = preview.inputs[key];
+  }
   const moduleChanged = inputs.moduleW !== base.inputs.moduleW;
+  const inverterChanged = inputs.inverterEff !== base.inputs.inverterEff || (previous !== null && previous.system !== preview.system);
+  const batteryChanged = inputs.dod !== base.inputs.dod || inputs.batteryRoundEff !== base.inputs.batteryRoundEff || inputs.batteryDisEff !== base.inputs.batteryDisEff;
   return {
     ...base,
     system: preview.system,
@@ -78,7 +83,8 @@ export function createPVStudy(preview: PVPreview, labels: {title: string; module
     solarMode: 'manual',
     stringMode: !previous || moduleChanged || previous.system !== preview.system ? 'auto' : previous.stringMode,
     moduleConfirmed: base.moduleConfirmed && !moduleChanged,
-    batteryConfirmed: base.batteryConfirmed && inputs.dod === base.inputs.dod,
+    inverterConfirmed: base.inverterConfirmed && !inverterChanged,
+    batteryConfirmed: base.batteryConfirmed && !batteryChanged,
     inputs,
     loads: preview.loads.length ? preview.loads.map(load => ({...load}))
       : previous?.loads ?? base.loads.map(load => ({...load, quantity: 0}))
