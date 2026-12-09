@@ -26,7 +26,7 @@ function nonnegative(value: number | null): value is number {
 
 export function classifyGeneration({powerKw, connection, source, dispatchControl}: GenerationInput):
   {band: GenerationBand; miniLimitKw?: number} | null {
-  if (!nonnegative(powerKw) || powerKw === 0) return null;
+  if (!nonnegative(powerKw) || powerKw === 0 || !['consumer','isolated','plant'].includes(connection) || !['solar','wind','hydro','controlledHydro','biomass','biogas','otherRenewable','qualifiedChp','other'].includes(source) || typeof dispatchControl !== 'boolean') return null;
   if (connection === 'isolated') return {band: 'isolated'};
   if (connection === 'plant') return {band: 'otherRegime'};
   if (source === 'other') return {band: 'ineligible'};
@@ -66,7 +66,7 @@ const energyCriteria: Record<CogenerationSource, ReadonlyArray<readonly [number,
 
 export function calculateCogeneration(input: CogenerationInput) {
   const {source, installedMw, inputEnergy, electricity, recoverableHeat, heatDemand} = input;
-  if (!nonnegative(installedMw) || installedMw === 0 ||
+  if (!Object.hasOwn(energyCriteria,source) || !nonnegative(installedMw) || installedMw === 0 ||
       !nonnegative(inputEnergy) || inputEnergy === 0 ||
       !nonnegative(electricity) || !nonnegative(recoverableHeat) || !nonnegative(heatDemand)) {
     return {valid: false, error: 'input'} as const;
