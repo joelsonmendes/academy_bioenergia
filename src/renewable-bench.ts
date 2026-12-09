@@ -49,6 +49,7 @@ export function initialBenchState() {
 export type RenewableState = ReturnType<typeof initialBenchState>;
 
 export function evaluateRenewableBench(input: RenewableInput, state: RenewableState) {
+  if(!input||!state||!['grid','island','pump'].includes(input.mode)||!['solar','wind','hybrid'].includes(input.mix)||typeof input.gridPresent!=='boolean'||![input.series,input.parallel].every(n=>Number.isSafeInteger(n)&&n>=1)||![input.irradiance,input.windSpeed,input.loadW].every(n=>Number.isFinite(n)&&n>=0)||!Number.isFinite(input.cellTemp)||!Number.isFinite(input.headM)||input.headM<=0||!Number.isFinite(state.storedWh)||state.storedWh<benchLimits.batteryWh*benchLimits.minSoc/100-1e-9||state.storedWh>benchLimits.batteryWh*benchLimits.maxSoc/100+1e-9||!Number.isFinite(state.upperL)||state.upperL<0||state.upperL>benchLimits.upperCapacityL+1e-9)throw new RangeError('Invalid renewable bench parameters');
   const pump = input.mode === 'pump';
   const grid = input.mode === 'grid';
   const solar = pump || input.mix !== 'wind';
