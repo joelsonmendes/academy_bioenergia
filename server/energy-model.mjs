@@ -313,6 +313,8 @@ var modules = MODULES;
 var inputs = INPUTS;
 var windSpeedLimits = { cutIn: 3, cutOut: 25 };
 function calculate(key, v) {
+  const required = key==='biomass'?['mass','lhv','moisture','etaBio','aux','hours']:key==='solar'?['pv','irradiance','temp','gamma','lossesPV','etaInv','ratedPV','hours']:key==='wind'?['diameter','speed','rhoAir','cp','etaDrive','ratedWind','hours']:key==='tidal'?['tidalDiameter','tidalSpeed','rhoSea','cpTidal','etaMarine','ratedTidal','hours']:key==='hydro'?['head','lossHead','flow','etaTurb','etaGen','ratedHydro','hours']:[];
+ if(!required.length||!v||!required.every(k=>Number.isFinite(v[k]))||required.some(k=>!['temp','gamma'].includes(k)&&v[k]<0)||v.hours>24||required.some(k=>['moisture','etaBio','aux','lossesPV','etaInv','etaDrive','etaMarine','etaTurb','etaGen'].includes(k)&&v[k]>100)||required.some(k=>['cp','cpTidal'].includes(k)&&v[k]>16/27))throw new RangeError('Invalid generation parameters');
   let power = 0, resource = 0, gross = 0, details = {}, limited = false, stopped = false;
   const h = v.hours;
   if (key === "biomass") {
@@ -357,7 +359,7 @@ function defaultsFor(key) {
   return v;
 }
 function validValues(key, value) {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  if (!Object.hasOwn(modules,key) || !value || typeof value !== "object" || Array.isArray(value)) return false;
   const v = value;
   return modules[key].inputs.every((k) => typeof v[k] === "number" && Number.isFinite(v[k]) && v[k] >= inputs[k].min && v[k] <= inputs[k].max);
 }
