@@ -7,7 +7,7 @@ function validBenchInput(p) {
   return !!p && ["solar", "wind"].includes(p.source) && Object.entries(benchRanges).every(([k, [min, max]]) => Number.isFinite(p[k]) && Number(p[k]) >= min && Number(p[k]) <= max) && Number.isInteger(p.series) && Number.isInteger(p.parallel) && [24, 48].includes(p.batteryV);
 }
 function evaluateBench(p, wires, fault = "none") {
-  if (!validBenchInput(p) || !Array.isArray(wires) || wires.length > 24 || wires.some((w) => !Array.isArray(w) || w.length !== 2 || w[0] === w[1] || w.some((t) => !terminalIds.includes(t)))) throw new RangeError("Invalid bench parameters or connections");
+  if (!['none','open','reverse','short','fuse','overload'].includes(fault) || !validBenchInput(p) || !Array.isArray(wires) || wires.length > 24 || wires.some((w) => !Array.isArray(w) || w.length !== 2 || w[0] === w[1] || w.some((t) => !terminalIds.includes(t)))) throw new RangeError("Invalid bench parameters or connections");
   const groups = new Map(terminalIds.map((id) => [id, id]));
   const find = (x) => groups.get(x) === x ? x : find(groups.get(x));
   for (const [a, b] of wires) groups.set(find(a), find(b));
@@ -81,7 +81,7 @@ function measureVoltage(r, a, b, mode) {
   }
   if (source.has(a) && source.has(b)) {
     if (!r.sourceConnected && (!a.startsWith("source") || !b.startsWith("source"))) return { value: null, reason: "floating" };
-    return { value: ((a.endsWith("+") ? 1 : 0) - (b.endsWith("+") ? 1 : 0)) * r.sourceOperatingV, reason: "ok" };
+    const potential=(id)=>id==='source+'?r.sourceOperatingV:id==='source-'?0:id==='mpptPV+'?r.sourceOperatingV-r.drawI*r.resistance/2:r.drawI*r.resistance/2;return{value:potential(a)-potential(b),reason:'ok'};
   }
   return { value: null, reason: "floating" };
 }
