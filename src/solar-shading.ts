@@ -193,6 +193,7 @@ export function groundShadow(vertices: Point3[], sun: Point3) {
 }
 
 export function evaluateShade(scenario: ShadeScenario, minute: number) {
+  if(!scenario||!validShadeDate(scenario.date)||!['none','pole','wall','building'].includes(scenario.obstacle)||!Number.isFinite(minute)||minute<0||minute>1440||!Object.entries(shadeLimits).every(([key,[min,max]])=>{const value=scenario[key as keyof ShadeScenario];return typeof value==='number'&&Number.isFinite(value)&&value>=min&&value<=max;}))throw new RangeError('Invalid solar shading parameters');
   const sun = solarPosition(scenario.latitude, scenario.date, minute);
   const daylight = sun.direction[1] > epsilon;
   const frame = panelFrame(scenario.tilt, scenario.azimuth);
