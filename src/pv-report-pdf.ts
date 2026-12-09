@@ -4,6 +4,7 @@ import type {Language} from './types';
 import {format, tr, T} from './model';
 import {pvFieldLabels, pvEngineeringFields, pvReferences, pvSystems, installationGuidance} from './pv-report-content';
 import type {PVProject, PVCalculation, PVInputKey, PVEngineeringKey} from './pv-report-engine';
+import {calculatePV} from './pv-report-engine';
 
 function pdfText(value: string) {
   return value.replace(/Δ/g, 'Delta ').replace(/η/g, 'eta').replace(/ρ/g, 'rho').replace(/Ω/g, 'ohm')
@@ -25,6 +26,8 @@ async function imageData(source: string, width: number, height: number) {
   return canvas.toDataURL('image/png');
 }
 export async function buildPVReport(project: PVProject, result: PVCalculation, lang: Language, images: {logo: string;diagram: string}) {
+  const verified = calculatePV(project);
+  if (!verified || JSON.stringify(verified) !== JSON.stringify(result)) throw new Error('PV_REPORT_STALE_OR_INVALID');
   const {jsPDF} = await import('jspdf');
   const doc = new jsPDF({unit: 'mm', format: 'a4', compress: true, putOnlyUsedFonts: true});
   doc.addFileToVFS('BioEnergiaReport-Regular.ttf', reportRegular);
@@ -52,6 +55,8 @@ export async function buildPVReport(project: PVProject, result: PVCalculation, l
     doc.setFont('BioEnergiaReport', 'normal');doc.setFontSize(7);
     doc.text(t('MEMÓRIA DE CÁLCULO FOTOVOLTAICO', 'PHOTOVOLTAIC CALCULATION RECORD', 'MEMORIA DE CÁLCULO FOTOVOLTAICO'), 32, 18);
     doc.addImage(logo, 'PNG', width - 55, 6, 40, 11.6);
+    doc.setFontSize(6.8);doc.setTextColor(...muted);
+    doc.text('BIO-REL-AUD-2026-12-09-01 | '+(errors.length ? t('ESTUDO COM INCONSISTÊNCIAS', 'STUDY WITH INCONSISTENCIES', 'ESTUDIO CON INCONSISTENCIAS') : t('REVISÃO TÉCNICA PENDENTE', 'TECHNICAL REVIEW PENDING', 'REVISIÓN TÉCNICA PENDIENTE')), 15, 26);
     doc.setDrawColor(...green);doc.setLineWidth(.7);doc.line(15, 31, width - 15, 31);
     doc.setTextColor(...navy);y = 40;
   }
@@ -120,6 +125,7 @@ export async function buildPVReport(project: PVProject, result: PVCalculation, l
   doc.text(t('Relatório técnico fotovoltaico', 'Photovoltaic technical report', 'Informe técnico fotovoltaico'), 15, y);y += 8;
   paragraph(t('Memória de cálculo e diagrama unifilar preliminar', 'Calculation record and preliminary single-line diagram', 'Memoria de cálculo y diagrama unifilar preliminar'), 11);
   paragraph(project.title, 10);
+  if(errors.length) paragraph(t('ATENÇÃO: estudo contém configurações incompatíveis. Os valores e o unifilar não representam uma solução aprovada nem podem ser usados para execução.', 'WARNING: this study contains incompatible configurations. Values and the diagram are not an approved design and must not be used for installation.', 'ATENCIÓN: el estudio contiene configuraciones incompatibles. Los valores y el diagrama no representan una solución aprobada ni pueden usarse para ejecutar la instalación.'), 10, [169,49,45]);
   paragraph(day + ' · ' + tr(pvSystems[project.system], lang));
   table([t('Identificação', 'Identification', 'Identificación'), t('Informação', 'Information', 'Información')], [
     [t('Cliente', 'Client', 'Cliente'), project.client.name || '—'],
