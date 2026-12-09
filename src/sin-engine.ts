@@ -54,6 +54,7 @@ export interface SinCorridorResult {
 }
 
 export function calculateSin(input: SinInput) {
+  if(!input || !Array.isArray(input.disabled) || input.disabled.some(id=>!sinCorridors.some(c=>c.id===id)) || !sinRegions.every(r=>[input.available?.[r],input.demand?.[r]].every(v=>Number.isFinite(v)&&v>=0&&v<=sinMaxPower))) throw new RangeError('Invalid SIN model parameters');
   // Aggregate transport model. Serve each region locally before routing its surplus.
   const source = sinRegions.length;
   const sink = source + 1;
