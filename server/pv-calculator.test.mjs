@@ -81,7 +81,7 @@ test('applying a new estimate keeps detailed project metadata and rechecks chang
   assert.equal(study.inputs.acLength, 37);
   assert.equal(study.notes, original.notes);
   assert.equal(study.moduleConfirmed, false);
-  assert.equal(study.inverterConfirmed, true);
+  assert.equal(study.inverterConfirmed, original.system === preview.system); // mudança do modo exige nova confirmação
   assert.equal(study.inputs.moduleW, 620);
   assert.equal(original.inputs.moduleW, 550);
   assert.equal(calculatePV(study).batteryNeededKwh, preview.batteryNeededKwh);
@@ -94,4 +94,16 @@ test('corrupt or physically inconsistent efficiencies are rejected for battery m
     assert.equal(calculatePVPreview(system, defaults, loads, {...base, inverterEff: 0}).error, 'inputs');
     assert.equal(calculatePVPreview(system, defaults, loads, {...base, batteryRoundEff: 97, batteryDisEff: 95}).error, 'inputs');
   }
+});
+
+
+test('new study preserves custom battery and inverter efficiencies from preview', () => {
+  const efficiencies={inverterEff:90,batteryRoundEff:85,batteryDisEff:92};
+  const preview=calculatePVPreview('offgrid',defaults,loads,efficiencies);
+  assert.equal(preview.error,null);
+  const study=createPVStudy(preview,labels,null);
+  for(const [key,value] of Object.entries(efficiencies)) assert.equal(study.inputs[key],value);
+  const report=calculatePV(study);
+  assert.equal(report.requiredKWp,preview.requiredKWp);
+  assert.equal(report.batteryNeededKwh,preview.batteryNeededKwh);
 });
