@@ -1,0 +1,62 @@
+name: Community offline distribution
+on:
+  push:
+    branches: ['release/comunidades-offline-20261209']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+      - run: npm test
+      - run: python3 scripts/prepare-runtimes.py --output .cache/runtimes
+      - run: npm run package:offline -- --runtimes .cache/runtimes --output dist/community
+      - name: Verify package integrity and local Linux installation
+        run: node scripts/verify-community.mjs --packages dist/community
+      - name: Verify audited content and create distribution archives
+        shell: python
+        run: |
+          import hashlib, json, pathlib, zipfile, datetime
+          root = pathlib.Path("dist/community")
+          out = pathlib.Path("delivery")
+          out.mkdir(exist_ok=True)
+          for bundle in sorted(root.glob("BioEnergia_Comunidades_Offline_*")):
+              manifest = json.loads((bundle / "distribution.json").read_text(encoding="utf-8"))
+              assert "BIO-AUD-2026-12-09" in (bundle / "web/app.js").read_text(encoding="utf-8")
+              with zipfile.ZipFile(out / (bundle.name + ".zip"), "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
+                  z.write(bundle / "distribution.json", bundle.name + "/distribution.json")
+                  for item in manifest["files"]:
+                      p = bundle / item["path"]
+                      assert p.stat().st_size == item["bytes"]
+                      assert hashlib.sha256(p.read_bytes()).hexdigest() == item["sha256"]
+                      z.write(p, bundle.name + "/" + item["path"])
+          import shutil
+          shutil.copy2("dist/index.html", out / "BioEnergia_Plataforma_Portatil.html")
+          shutil.copy2(root / "BioEnergia_Manual_Comunidades_Offline.html", out)
+          shutil.copy2("docs/COMUNIDADES_OFFLINE.md", out / "Guia_Responsavel_Tecnico.md")
+          shutil.copy2("docs/PACOTES_VERIFICADOS.json", out / "PACOTES_VERIFICADOS.json")
+          p = out / "PACOTES_VERIFICADOS.json"
+          report = json.loads(p.read_text(encoding="utf-8"))
+          report["verified_on"] = datetime.datetime.now(datetime.timezone.utc).date().isoformat()
+          report["source_revision"] = "502b5c9a5fd3ebfad9c2f07175089d634d0d30df"
+          report["audit"] = "BIO-AUD-2026-12-09"
+          p.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
+          files = sorted(out.iterdir())
+          (out / "SHA256SUMS.txt").write_text("".join(hashlib.sha256(f.read_bytes()).hexdigest() + "  " + f.name + "\n" for f in files), encoding="utf-8")
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BioEnergia-Comunidades-Offline-2026-12-09
+          path: delivery/
+          if-no-files-found: error
+          retention-days: 90
