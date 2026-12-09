@@ -13,7 +13,7 @@ export interface BenchResult {sourceV:number;sourceVoc:number;sourceI:number;sou
 export function validBenchInput(p:BenchInput):boolean{return !!p&&['solar','wind'].includes(p.source)&&Object.entries(benchRanges).every(([k,[min,max]])=>Number.isFinite(p[k as keyof BenchInput])&&Number(p[k as keyof BenchInput])>=min&&Number(p[k as keyof BenchInput])<=max)&&Number.isInteger(p.series)&&Number.isInteger(p.parallel)&&[24,48].includes(p.batteryV);}
 function pair(a:string,b:string){return[a,b].sort().join('|');}
 export function evaluateBench(p:BenchInput,wires:Wire[],fault:BenchFault='none'):BenchResult{
- if(!validBenchInput(p)||!Array.isArray(wires)||wires.length>24||wires.some(w=>!Array.isArray(w)||w.length!==2||w[0]===w[1]||w.some(t=>!terminalIds.includes(t))))throw new RangeError('Invalid bench parameters or connections');
+ if(!['none','open','reverse','short','fuse','overload'].includes(fault)||!validBenchInput(p)||!Array.isArray(wires)||wires.length>24||wires.some(w=>!Array.isArray(w)||w.length!==2||w[0]===w[1]||w.some(t=>!terminalIds.includes(t))))throw new RangeError('Invalid bench parameters or connections');
  const groups=new Map<string,string>(terminalIds.map(id=>[id,id]));
  const find=(x:string):string=>groups.get(x)===x?x:find(groups.get(x)!);
  for(const[a,b]of wires)groups.set(find(a),find(b));
@@ -66,7 +66,7 @@ export function measureVoltage(r:BenchResult,a:Terminal,b:Terminal,mode:'dc'|'ac
  const battery=new Set<Terminal>(['bat+','bat-','mpptBAT+','mpptBAT-','invDC+','invDC-']);
  const source=new Set<Terminal>(['source+','source-','mpptPV+','mpptPV-']);
  if(battery.has(a)&&battery.has(b)){if((a.startsWith('inv')||b.startsWith('inv'))&&!r.inverterConnected||(a.startsWith('mppt')||b.startsWith('mppt'))&&!r.controllerConnected)return{value:null,reason:'floating'};return{value:(a.endsWith('+')?1:0)*r.batteryV-(b.endsWith('+')?1:0)*r.batteryV,reason:'ok'};}
- if(source.has(a)&&source.has(b)){if(!r.sourceConnected&&(!a.startsWith('source')||!b.startsWith('source')))return{value:null,reason:'floating'};return{value:((a.endsWith('+')?1:0)-(b.endsWith('+')?1:0))*r.sourceOperatingV,reason:'ok'};}
+ if(source.has(a)&&source.has(b)){if(!r.sourceConnected&&(!a.startsWith('source')||!b.startsWith('source')))return{value:null,reason:'floating'};const potential=(id:Terminal)=>id==='source+'?r.sourceOperatingV:id==='source-'?0:id==='mpptPV+'?r.sourceOperatingV-r.drawI*r.resistance/2:r.drawI*r.resistance/2;return{value:potential(a)-potential(b),reason:'ok'};}
  return{value:null,reason:'floating'};
 }
 export interface LoadRow {id:string;label:string;watts:number;quantity:number;start:number;end:number;duty:number}
