@@ -201,7 +201,7 @@ export default function Sin() {
       input: {...input, disabled: input.disabled.includes(id) ? input.disabled.filter(item => item !== id) : [...input.disabled, id]}
     }));
   };
-  return <div className="sin">
+  return <div className="sin"><aside aria-label="Auditoria técnica" style={{margin:"12px 0",padding:"12px 16px",border:"1px solid #36d4a0",borderRadius:12,background:"#102b2c",color:"#eff7ff",display:"flex",alignItems:"center",gap:12}}><svg viewBox="0 0 48 48" width="36" height="36" fill="none" stroke="#36d4a0" strokeWidth="3" aria-hidden="true"><path d="M24 3 42 10v13c0 12-10 19-18 22C16 42 6 35 6 23V10Z"/><path d="m15 24 6 6 13-14"/></svg><div><strong style={{color:"#8df2ce"}}>SENAI HUB TECH TOOLS · CÁLCULOS TESTADOS</strong><br/><small>BIO-SIN-AUD-2026-12-09-01 · Balanço de transporte agregado e limites fictícios de intercâmbio; não é fluxo de potência nem dados operativos ONS. Uso didático; homologação integral pendente.</small></div></aside>
     <header className="sin-heading">
       <h1>{q('Sistema Interligado Nacional', 'Brazil’s National Interconnected System', 'Sistema Interconectado Nacional')} <span>SIN</span></h1>
       <p>{q('Explore os quatro subsistemas e simule como o intercâmbio de potência ajuda a atender a demanda.',
